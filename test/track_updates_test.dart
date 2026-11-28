@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shiki/full_clip_cache.dart';
 import 'package:shiki/track_updates.dart';
 import 'package:shiki/local_download_remover.dart';
 
@@ -107,12 +108,15 @@ void main() {
   late TrackUpdateMonitor monitor;
   var hashes = 0;
   var catalogChanges = 0;
+  late FullClipCache clipCache;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('shiki-updates-test-');
     api = FixtureApi();
     hashes = 0;
     catalogChanges = 0;
+    clipCache = FullClipCache(directory);
+    await clipCache.load();
     await File('${directory.path}/track_1.mp3').writeAsBytes(api.audio);
     await File('${directory.path}/track_1.lrc').writeAsString(api.lyrics);
     monitor = TrackUpdateMonitor(
@@ -120,6 +124,7 @@ void main() {
       tracks: () => [api.track],
       serverBase: 'http://fixture',
       client: api.client,
+      isFullClipEvicted: (id) => clipCache.isSuppressed('video_$id'),
       onCatalogChanged: () async {
         catalogChanges++;
       },
@@ -448,6 +453,57 @@ void main() {
     expect(reloaded.audioFile(1).path, monitor.audioFile(1).path);
     reloaded.dispose();
   });
+
+  test(
+    'evicts a versioned video without resurrecting it via a track update',
+    () async {
+      api.video = utf8.encode('original video');
+      await File('${directory.path}/video_1.mp4').writeAsBytes(api.video!);
+      await monitor.checkNow();
+      api.video = utf8.encode('replacement video');
+      await monitor.checkNow();
+      await monitor.updateTrack(monitor.offers.value.single);
+      final versioned = monitor.videoFile(1);
+      final audio = monitor.audioFile(1);
+      final lyrics = monitor.lyricsFile(1);
+
+      api.video = utf8.encode('another server video');
+      await monitor.checkNow();
+      final outdatedOffer = monitor.offers.value.single;
+      final removal = await clipCache.clear(
+        ownedKeys: {'video_1'},
+        isBusy: (_) => false,
+      );
+      expect(removal.removedFiles, 2);
+      monitor.noteFullClipCleanup();
+      expect(monitor.offers.value, isEmpty);
+      expect(await versioned.exists(), isFalse);
+      expect(monitor.videoFile(1).uri.pathSegments.last, 'video_1.mp4');
+      expect(await audio.readAsBytes(), api.audio);
+      expect(await lyrics.readAsString(), api.lyrics);
+
+      final reopened = TrackUpdateMonitor(
+        directory: directory,
+        tracks: () => [api.track],
+        serverBase: 'http://fixture',
+        client: api.client,
+        isFullClipEvicted: (id) => clipCache.isSuppressed('video_$id'),
+      );
+      addTearDown(reopened.dispose);
+      await reopened.load();
+      expect(reopened.audioFile(1).path, audio.path);
+      expect(reopened.videoFile(1).uri.pathSegments.last, 'video_1.mp4');
+      final before = api.videoRequests;
+      await reopened.updateTrack(outdatedOffer);
+      expect(api.videoRequests, before);
+
+      await reopened.videoFile(1).writeAsBytes(api.video!);
+      await reopened.registerDownload(api.track);
+      api.video = utf8.encode('new version after explicit restore');
+      await reopened.checkNow();
+      expect(reopened.offers.value, hasLength(1));
+    },
+  );
 
   test(
     'changed downloaded video is versioned; old open file remains usable',

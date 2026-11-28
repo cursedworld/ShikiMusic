@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiki/disposable_cache.dart';
+import 'package:shiki/full_clip_cache.dart';
 import 'package:shiki/globals.dart';
 import 'package:shiki/localization.dart';
 import 'package:shiki/screens/settings_screen.dart';
@@ -12,7 +13,9 @@ import 'package:shiki/screens/storage_screen.dart';
 
 const _usage = StorageUsage(
   audioBytes: 1000,
-  clipBytes: 1500000,
+  fullClipBytes: 1500000,
+  clipPreviewBytes: 32000,
+  reclaimableFullClipBytes: 800000,
   artworkBytes: 620,
   reclaimableBytes: 400,
   hasReclaimableArtwork: true,
@@ -169,6 +172,78 @@ void main() {
     expect(tester.widget<OutlinedButton>(find.byKey(_clear)).onPressed, isNull);
   });
 
+  testWidgets(
+    'confirms full clip deletion separately and reports partial results',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var reads = 0, deletes = 0;
+      final destroy = find.byKey(const ValueKey('storage_delete_full_clips'));
+      final confirm = find.byKey(
+        const ValueKey('storage_confirm_delete_full_clips'),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StorageScreen(
+            loadUsage: () async => ++reads == 1
+                ? _usage
+                : const StorageUsage(
+                    fullClipBytes: 700000,
+                    clipPreviewBytes: 32000,
+                  ),
+            clearCache: () async =>
+                throw StateError('Artwork is a different action'),
+            clearFullClips: () async {
+              deletes++;
+              return const FullClipCleanupResult(
+                removedBytes: 500000,
+                removedFiles: 1,
+                skippedFiles: 2,
+                failed: true,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(tr('storage_full_clips')), findsOneWidget);
+      expect(find.text(tr('storage_clip_previews')), findsOneWidget);
+      expect(find.text('1,5 МБ'), findsOneWidget);
+      expect(find.text('32 КБ'), findsOneWidget);
+      await tester.scrollUntilVisible(destroy, 160);
+      await tester.pumpAndSettle();
+      await tester.tap(destroy);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('800 КБ'), findsOneWidget);
+      await tester.tap(find.text(tr('cancel')));
+      await tester.pumpAndSettle();
+      expect(deletes, 0);
+      await tester.tap(destroy);
+      await tester.pumpAndSettle();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(deletes, 1);
+      expect(reads, 2);
+      await tester.scrollUntilVisible(find.textContaining('500 КБ'), 160);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('500 КБ'), findsOneWidget);
+      expect(
+        find.textContaining(
+          tr('storage_full_clips_skipped').replaceFirst('{count}', '2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(tr('storage_full_clips_failed')),
+        findsOneWidget,
+      );
+      expect(tester.widget<OutlinedButton>(destroy).onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final (result, label) in [
     (const ArtworkCleanupResult(busy: true), 'wait_for_downloads'),
     (
@@ -220,7 +295,7 @@ void main() {
       expect(find.byKey(_clear), findsNothing);
       await tester.tap(find.text(tr('stats_retry')));
       await tester.pumpAndSettle();
-      expect(find.text('0 Б'), findsNWidgets(4));
+      expect(find.text('0 Б'), findsNWidgets(5));
       expect(
         tester.widget<OutlinedButton>(find.byKey(_clear)).onPressed,
         isNull,

@@ -33,6 +33,7 @@ import '../discord_presence.dart';
 import '../discord_status.dart';
 import '../download_batch.dart';
 import '../downloaded_only.dart';
+import '../full_clip_cache.dart';
 import '../globals.dart';
 import '../localization.dart';
 import '../lrc_parser.dart';
@@ -579,6 +580,11 @@ class MainAppScreenState extends State<MainAppScreen>
 
   VideoPlayerController? _videoController;
   final _visibleClip = ValueNotifier<VideoPlayerController?>(null);
+  final _expandedClipUnavailable = ValueNotifier(false);
+  FullClipCache? _fullClips;
+  final _openFullClipFiles = <VideoPlayerController, String>{};
+  final _fullClipTransfers = <String, int>{};
+  String? _selectingFullClip;
   late final _clipPreviewCache = ClipPreviewCache(Directory(localPath));
   final _clipPreviewGate = ClipRetryGate();
   int? _expandedClipTrack;
@@ -884,6 +890,7 @@ class MainAppScreenState extends State<MainAppScreen>
     _isVideoInitialized = false;
     _videoTrackId = null;
     _visibleClip.dispose();
+    _expandedClipUnavailable.dispose();
     if (videoController != null) {
       unawaited(_disposeVideoController(videoController));
     }
@@ -1157,12 +1164,14 @@ class MainAppScreenState extends State<MainAppScreen>
       if (res == null ||
           downloadedOnly.value ||
           !_isCurrentVideoOperation(revision, operation)) {
+        _showExpandedClipFailure(trackId, revision, operation);
         return;
       }
       if (res.statusCode != HttpStatus.ok) {
         if (signature != null) {
           _recordClipFailure(trackId, signature!, res);
         }
+        _showExpandedClipFailure(trackId, revision, operation);
         return;
       }
       _clipRetryGate.clear(trackId);
@@ -1173,6 +1182,7 @@ class MainAppScreenState extends State<MainAppScreen>
       if (rawVideoUrl == null ||
           rawVideoUrl.isEmpty ||
           !_isCurrentVideoOperation(revision, operation)) {
+        _showExpandedClipFailure(trackId, revision, operation);
         return;
       }
       final videoUrl = _resolveAbsoluteUrl(rawVideoUrl);
@@ -1212,6 +1222,7 @@ class MainAppScreenState extends State<MainAppScreen>
 
       await _persistOfflineTracks();
     } catch (e) {
+      _showExpandedClipFailure(trackId, revision, operation);
       if (!operation.isCanceled && !_stateDisposing) {
         if (signature != null) {
           _clipRetryGate.recordFailure(
@@ -1379,8 +1390,21 @@ class MainAppScreenState extends State<MainAppScreen>
         (!expanded && _expandedClipTrack != trackId)) {
       return;
     }
+    final request = _VideoRequest.from(track);
+    final evicted = _fullClips?.isSuppressed(_fullClipKey(trackId)) == true;
+    if (expanded) {
+      _expandedClipUnavailable.value = false;
+      if (evicted) {
+        final source = _videoSourceKey(request);
+        _blockedVideoSources.remove(source);
+        _downloadedVideoSources.remove(source);
+        if (request.videoUrl == null && trackId > 0) {
+          _clipRetryGate.clear(trackId);
+        }
+      }
+    }
     setState(() => _expandedClipTrack = expanded ? trackId : null);
-    if (_VideoRequest.from(track).preview != null) _initializeVideo(track);
+    if (request.preview != null || evicted) _initializeVideo(track);
   }
 
   void _enqueueVideoWork(Future<void> Function() work) {
@@ -1441,6 +1465,19 @@ class MainAppScreenState extends State<MainAppScreen>
       identical(_videoOperation, operation) &&
       !operation.isCanceled;
 
+  void _showExpandedClipFailure(
+    int? id,
+    int revision,
+    _VideoOperation operation,
+  ) {
+    if (id != null &&
+        _expandedClipTrack == id &&
+        _visibleClip.value == null &&
+        _isCurrentVideoOperation(revision, operation)) {
+      _expandedClipUnavailable.value = true;
+    }
+  }
+
   bool _shouldRunVideo(_VideoRequest request) =>
       supportsVideoClips &&
       _videoVisible &&
@@ -1465,7 +1502,33 @@ class MainAppScreenState extends State<MainAppScreen>
       if (!_isCurrentVideoOperation(revision, operation)) return;
     }
     final original = _localVideoFile(trackId);
-    final hasOriginal = await _hasNonEmptyFile(original);
+    final key = _fullClipKey(trackId);
+    final allowOriginal = _fullClips?.isRemoving(key) != true;
+    _selectingFullClip = allowOriginal ? key : null;
+    try {
+      await _applyClipPlayback(
+        request,
+        revision,
+        operation,
+        original,
+        key,
+        allowOriginal: allowOriginal,
+      );
+    } finally {
+      _selectingFullClip = null;
+    }
+  }
+
+  Future<void> _applyClipPlayback(
+    _VideoRequest request,
+    int revision,
+    _VideoOperation operation,
+    File original,
+    String? fullClipKey, {
+    required bool allowOriginal,
+  }) async {
+    final trackId = request.trackId!;
+    final hasOriginal = allowOriginal && await _hasNonEmptyFile(original);
     final reference = request.preview;
     final previewSignature = reference?.endpoint.toString();
     final allowPreview =
@@ -1495,7 +1558,8 @@ class MainAppScreenState extends State<MainAppScreen>
       originalReady: originalReady,
       previewReady: preview != null,
       canFetchPreview: canDownload && allowPreview && cachedPreview == null,
-      canFetchOriginal: canDownload && !originalBlocked,
+      canFetchOriginal: canDownload && allowOriginal && !originalBlocked,
+      originalEvicted: _fullClips?.isSuppressed(fullClipKey) == true,
     );
     if (plan.fetchPreview && reference != null) {
       unawaited(
@@ -1543,11 +1607,17 @@ class MainAppScreenState extends State<MainAppScreen>
     await _disposeCurrentVideo();
     if (localVideoFile == null ||
         !_isCurrentVideoOperation(revision, operation)) {
+      if (!plan.fetchOriginal) {
+        _showExpandedClipFailure(trackId, revision, operation);
+      }
       return;
     }
 
     ensureLocalVideoBackend();
     final controller = VideoPlayerController.file(localVideoFile);
+    if (!plan.usePreview && fullClipKey != null) {
+      _openFullClipFiles[controller] = fullClipKey;
+    }
     _initializingVideoController = controller;
     var installed = false;
     var initializationCompleted = false;
@@ -1691,6 +1761,7 @@ class MainAppScreenState extends State<MainAppScreen>
     required bool initializationCompleted,
   }) async {
     if (initializationCompleted || error is TimeoutException) {
+      _showExpandedClipFailure(request.trackId, revision, operation);
       if (!operation.isCanceled && !_stateDisposing) {
         debugPrint('Local video initialization failed: $error');
       }
@@ -1703,15 +1774,24 @@ class MainAppScreenState extends State<MainAppScreen>
 
     final sourceKey = _videoSourceKey(request);
     final downloadedThisSession = _downloadedVideoSources.contains(sourceKey);
-    if (!await _quarantineInvalidVideo(localVideoFile)) return;
+    if (!await _quarantineInvalidVideo(localVideoFile)) {
+      _showExpandedClipFailure(request.trackId, revision, operation);
+      return;
+    }
     if (!_isCurrentVideoOperation(revision, operation)) return;
 
     if (downloadedThisSession) {
       _blockedVideoSources.add(sourceKey);
+      _showExpandedClipFailure(request.trackId, revision, operation);
       debugPrint(
         'Downloaded video cannot be decoded; automatic retry blocked for '
         'this source: $error',
       );
+      return;
+    }
+    if (_expandedClipTrack != request.trackId &&
+        _fullClips?.isSuppressed(_fullClipKey(request.trackId!)) == true) {
+      _initializeVideo(activeTrackNotifier.value);
       return;
     }
 
@@ -1755,6 +1835,11 @@ class MainAppScreenState extends State<MainAppScreen>
     if (_downloadRecoveryFailed || downloadedOnly.value) return;
     final source = request.videoUrl;
     if (source == null) return;
+    final key = _fullClipKey(request.trackId!);
+    if (_fullClips?.isRemoving(key) == true) return;
+    if (key != null) {
+      _fullClipTransfers.update(key, (count) => count + 1, ifAbsent: () => 1);
+    }
     try {
       if (!_isCurrentVideoOperation(revision, operation) ||
           !_shouldRunVideo(request) ||
@@ -1788,8 +1873,18 @@ class MainAppScreenState extends State<MainAppScreen>
         _initializeVideo(activeTrackNotifier.value);
       }
     } catch (error) {
+      _showExpandedClipFailure(request.trackId, revision, operation);
       if (!operation.isCanceled && !_stateDisposing) {
         debugPrint('Local video download failed: $error');
+      }
+    } finally {
+      if (key != null) {
+        final count = _fullClipTransfers[key]!;
+        if (count == 1) {
+          _fullClipTransfers.remove(key);
+        } else {
+          _fullClipTransfers[key] = count - 1;
+        }
       }
     }
   }
@@ -1862,6 +1957,8 @@ class MainAppScreenState extends State<MainAppScreen>
       await controller.dispose();
     } catch (error) {
       debugPrint('Video dispose failed: $error');
+    } finally {
+      _openFullClipFiles.remove(controller);
     }
   }
 
@@ -2597,6 +2694,14 @@ class MainAppScreenState extends State<MainAppScreen>
     if (_stateDisposing) return;
     localPath = appDir.path;
     globalLocalPath = localPath;
+    final fullClips = FullClipCache(appDir);
+    _fullClips = fullClips;
+    try {
+      await fullClips.load();
+    } catch (error) {
+      debugPrint('Full-clip preferences unavailable: ${error.runtimeType}');
+    }
+    if (_stateDisposing) return;
     _lyricTimingStore = LyricTimingStore(appDir);
     _lyricTextEditStore = LyricTextEditStore(appDir);
     try {
@@ -2692,6 +2797,7 @@ class MainAppScreenState extends State<MainAppScreen>
         onCheckSucceeded: catalogSyncStatus.succeeded,
         onCheckFailed: catalogSyncStatus.failed,
         includeVideo: supportsVideoClips,
+        isFullClipEvicted: (id) => fullClips.isSuppressed('video_$id'),
       );
       _trackUpdates = monitor;
       monitor.setNetworkPaused(downloadedOnly.value);
@@ -3378,6 +3484,7 @@ class MainAppScreenState extends State<MainAppScreen>
   Future<void> deleteLocalTrack(Map track) async {
     final digest = localTrackDigest(track);
     if (_stateDisposing || localPath.isEmpty || digest == null) return;
+    if (_fullClips?.isRemoving('local_video_$digest') == true) return;
     final id = track['id'] as int;
     try {
       var referencesSaved = true;
@@ -4219,6 +4326,12 @@ class MainAppScreenState extends State<MainAppScreen>
         : localMusicVideo(Directory(localPath), digest);
   }
 
+  String? _fullClipKey(int id) {
+    if (id > 0) return 'video_$id';
+    final digest = localTrackDigest(_ownTracks[id]);
+    return digest == null ? null : 'local_video_$digest';
+  }
+
   void _onTrackUpdates() {
     if (_stateDisposing || !mounted || downloadedOnly.value) return;
     final offers = _trackUpdates?.offers.value ?? const <TrackUpdateOffer>[];
@@ -4259,7 +4372,8 @@ class MainAppScreenState extends State<MainAppScreen>
             if (downloadedOnly.value) {
               throw StateError(tr('downloaded_only_action'));
             }
-            if (downloadQueue.contains(offer.id)) {
+            if (downloadQueue.contains(offer.id) ||
+                _fullClips?.isRemoving('video_${offer.id}') == true) {
               throw StateError('Track is being downloaded');
             }
             setState(() => downloadQueue.add(offer.id));
@@ -4345,7 +4459,10 @@ class MainAppScreenState extends State<MainAppScreen>
         ? rawTrackId
         : int.tryParse(rawTrackId?.toString() ?? '');
     if (trackId == null) return;
-    if (downloadQueue.contains(trackId)) return;
+    if (downloadQueue.contains(trackId) ||
+        _fullClips?.isRemoving('video_$trackId') == true) {
+      return;
+    }
     if (_audioHoldsTrack(trackId) ||
         activeTrackNotifier.value?['id'] == trackId ||
         _videoTrackId == trackId) {
@@ -4561,7 +4678,8 @@ class MainAppScreenState extends State<MainAppScreen>
     // A new explicit download cancels a still-deferred removal, never the
     // transaction that has already reserved downloadQueue below.
     _pendingDownloadRemovals.remove(id);
-    if (downloadQueue.contains(id)) {
+    if (downloadQueue.contains(id) ||
+        _fullClips?.isRemoving('video_$id') == true) {
       return Future.value(
         TrackDownloadResult(
           id: id,
@@ -4605,6 +4723,7 @@ class MainAppScreenState extends State<MainAppScreen>
     final hasCover =
         (track['album']?['cover']?.toString().trim().isNotEmpty ?? false);
     final hasLyrics = (track['lyrics']?.toString().trim().isNotEmpty ?? false);
+    final clipEvicted = _fullClips?.isSuppressed('video_$id') == true;
     Future<String?> generateVideoUrl() =>
         _clipTaskLimiter.run<String?>(() async {
           final signature = _videoAvailabilitySignature(track);
@@ -4645,7 +4764,7 @@ class MainAppScreenState extends State<MainAppScreen>
     final videoKnownUnavailable =
         !retryUnavailableVideo && _isVideoUnavailable(id, track);
     if (audioAlreadyReady &&
-        (videoAlreadyReady || videoKnownUnavailable) &&
+        (videoAlreadyReady || videoKnownUnavailable || clipEvicted) &&
         (!hasCover || await _hasNonEmptyFile(coverFile)) &&
         (!hasLyrics || await _hasNonEmptyFile(lrcFile))) {
       return TrackDownloadResult(
@@ -4654,6 +4773,7 @@ class MainAppScreenState extends State<MainAppScreen>
         audioReady: true,
         videoReady: videoAlreadyReady,
         videoUnavailable: videoKnownUnavailable,
+        videoRequired: supportsVideoClips && !clipEvicted,
       );
     }
     if (mounted && !_stateDisposing) {
@@ -4716,7 +4836,7 @@ class MainAppScreenState extends State<MainAppScreen>
         if (!supportsVideoClips) return;
         // Existing local video remains usable even when the server is offline.
         videoReady = await _hasNonEmptyFile(videoFile);
-        if (videoReady || _stateDisposing) return;
+        if (videoReady || _stateDisposing || clipEvicted) return;
         final signature = _videoAvailabilitySignature(track);
         if (!retryUnavailableVideo && _isVideoUnavailable(id, track)) {
           videoUnavailable = true;
@@ -4801,7 +4921,7 @@ class MainAppScreenState extends State<MainAppScreen>
       title: track['title']?.toString() ?? '$id',
       audioReady: audioReady,
       videoReady: videoReady,
-      videoRequired: supportsVideoClips,
+      videoRequired: supportsVideoClips && !clipEvicted,
       videoUnavailable: videoUnavailable,
       errors: errors,
     );
@@ -4979,6 +5099,30 @@ class MainAppScreenState extends State<MainAppScreen>
       downloadQueue.isNotEmpty ||
       _coverDownloads.isNotEmpty;
 
+  bool _isFullClipBusy(ManagedFullClip clip) {
+    final id = clip.trackId;
+    return _stateDisposing ||
+        _loadingStorageProfile ||
+        _downloadRecoveryFailed ||
+        _selectingFullClip == clip.key ||
+        _openFullClipFiles.containsValue(clip.key) ||
+        _fullClipTransfers.containsKey(clip.key) ||
+        (id == null
+            ? _localRemovalOpen
+            : downloadQueue.contains(id) ||
+                  _mediaDownloadTasks.containsKey(id) ||
+                  _clipGenerationRequests.containsKey(id));
+  }
+
+  Set<String> _ownedFullClipKeys() => {
+    for (final entry in _ownEntries) 'local_video_${entry.digest}',
+    for (final id in _trackUpdates?.registeredVideoTrackIds ?? const <int>[])
+      'video_$id',
+    for (final track in [..._serverTracks, ..._playbackOrder.retainedTracks])
+      if (track is Map)
+        if (track['id'] case final int id when id > 0) 'video_$id',
+  };
+
   Future<({Set<int> tracks, Set<int> artists})>
   _storageArtworkProtection() async {
     final protectedTracks = <int>{};
@@ -5026,7 +5170,25 @@ class MainAppScreenState extends State<MainAppScreen>
       Directory(localPath),
       protectedTrackIds: protection.tracks,
       protectedArtistIds: protection.artists,
+      ownedFullClipKeys: _ownedFullClipKeys(),
+      isFullClipBusy: _isFullClipBusy,
     );
+  }
+
+  Future<FullClipCleanupResult> clearFullClips() async {
+    final cache = _fullClips;
+    if (cache == null || _stateDisposing || _loadingStorageProfile) {
+      return const FullClipCleanupResult(failed: true);
+    }
+    final result = await cache.clear(
+      ownedKeys: _ownedFullClipKeys(),
+      isBusy: _isFullClipBusy,
+    );
+    if (!_stateDisposing && result.removedFiles > 0) {
+      _trackUpdates?.noteFullClipCleanup();
+      if (_videoVisible) _initializeVideo(activeTrackNotifier.value);
+    }
+    return result;
   }
 
   Future<ArtworkCleanupResult> clearAllCache() async {
@@ -7529,6 +7691,7 @@ class MainAppScreenState extends State<MainAppScreen>
           storageBuilder: (_) => StorageScreen(
             loadUsage: loadStorageUsage,
             clearCache: clearAllCache,
+            clearFullClips: clearFullClips,
           ),
           statistics: _statistics,
           getStatisticsTracks: () => cachedTracks,
@@ -7786,48 +7949,61 @@ class MainAppScreenState extends State<MainAppScreen>
   Widget _buildDesktopArtwork() {
     final track = playingTrack;
     final trackId = track?['id'];
+    final canRestore =
+        trackId is int &&
+        supportsVideoClips &&
+        playVideoClipNotifier.value &&
+        !downloadedOnly.value &&
+        !_downloadRecoveryFailed &&
+        _fullClips?.isSuppressed(_fullClipKey(trackId)) == true &&
+        _VideoRequest.from(track).trackId != null;
     final showClip =
         trackId is int &&
         supportsVideoClips &&
         playVideoClipNotifier.value &&
         (_expandedClipTrack == trackId ||
             (_videoTrackId == trackId && _isVideoInitialized));
+    final turns = _vinylController ?? const AlwaysStoppedAnimation(0.0);
     final cover = Builder(
       builder: (context) => Image(
         image: coverThumbnail(context, getPictureProvider(track), 240),
         fit: BoxFit.cover,
       ),
     );
-    final artwork = RepaintBoundary(
-      child: RotationTransition(
-        turns: _vinylController ?? const AlwaysStoppedAnimation(0.0),
-        child: Container(
-          width: 240,
-          height: 240,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.5),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-            border: Border.all(color: Colors.white12, width: 3),
+    final disc = Container(
+      width: 240,
+      height: 240,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.5),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
           ),
-          child: ClipOval(
-            child: showClip
-                ? ClipPreview(
-                    key: ValueKey(trackId),
-                    controller: _visibleClip,
-                    cover: cover,
-                    onExpanded: (expanded) =>
-                        _setClipExpanded(trackId, expanded),
-                  )
-                : cover,
-          ),
-        ),
+        ],
+        border: Border.all(color: Colors.white12, width: 3),
       ),
+      child: ClipOval(
+        child: showClip || canRestore
+            ? ClipPreview(
+                key: ValueKey(trackId),
+                controller: _visibleClip,
+                canRestore: canRestore,
+                unavailable: _expandedClipUnavailable,
+                mediaTurns: canRestore ? turns : null,
+                cover: canRestore
+                    ? RotationTransition(turns: turns, child: cover)
+                    : cover,
+                onExpanded: (expanded) => _setClipExpanded(trackId, expanded),
+              )
+            : cover,
+      ),
+    );
+    // Leave the original artwork subtree alone unless a static restore
+    // control needs to sit in front of the rotating media.
+    final artwork = RepaintBoundary(
+      child: canRestore ? disc : RotationTransition(turns: turns, child: disc),
     );
     if (showClip) return artwork;
 

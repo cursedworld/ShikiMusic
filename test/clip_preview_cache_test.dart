@@ -27,6 +27,46 @@ void main() {
   final path = '/api/tracks/23/clip-preview/$_version/';
 
   test(
+    'eviction keeps the cover or preview and allows only explicit restore',
+    () {
+      for (final preview in [false, true]) {
+        final compact = planClipPlayback(
+          expanded: false,
+          originalReady: false,
+          previewReady: preview,
+          canFetchPreview: false,
+          canFetchOriginal: true,
+          originalEvicted: true,
+        );
+        expect(compact.usePreview, preview);
+        expect(compact.fetchOriginal, isFalse);
+      }
+      expect(
+        planClipPlayback(
+          expanded: true,
+          originalReady: false,
+          previewReady: false,
+          canFetchPreview: false,
+          canFetchOriginal: true,
+          originalEvicted: true,
+        ).fetchOriginal,
+        isTrue,
+      );
+      expect(
+        planClipPlayback(
+          expanded: true,
+          originalReady: false,
+          previewReady: true,
+          canFetchPreview: false,
+          canFetchOriginal: false,
+          originalEvicted: true,
+        ),
+        (usePreview: true, fetchPreview: false, fetchOriginal: false),
+      );
+    },
+  );
+
+  test(
     'the full clip is requested only when expanded or preview is unavailable',
     () {
       expect(

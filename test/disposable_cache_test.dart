@@ -39,6 +39,8 @@ void main() {
       'video_1.mp4': 40,
       'video_2_$digest.mp4': 50,
       'local_video_$digest.mp4': 60,
+      'clip_preview_$digest.mp4': 12,
+      'clip_preview_$digest.mp4.sha256': 64,
       'cover_1.jpg': 3,
       'cover_2_v2.webp': 4,
       'artist_7.jpg': 5,
@@ -77,10 +79,14 @@ void main() {
       directory,
       protectedTrackIds: {1},
       protectedArtistIds: {7},
+      ownedFullClipKeys: {'video_1', 'video_2', 'local_video_$digest'},
+      isFullClipBusy: (clip) => clip.trackId == 2,
       now: now,
     );
     expect(usage.audioBytes, 130);
-    expect(usage.clipBytes, 150);
+    expect(usage.fullClipBytes, 150);
+    expect(usage.clipPreviewBytes, 12);
+    expect(usage.reclaimableFullClipBytes, 100);
     expect(usage.artworkBytes, 65);
     expect(usage.reclaimableBytes, 19);
     expect(usage.hasReclaimableArtwork, isTrue);
@@ -93,7 +99,15 @@ void main() {
       protectedTrackIds: {},
       protectedArtistIds: {},
     );
-    expect([usage.audioBytes, usage.clipBytes, usage.artworkBytes], [0, 0, 0]);
+    expect(
+      [
+        usage.audioBytes,
+        usage.fullClipBytes,
+        usage.clipPreviewBytes,
+        usage.artworkBytes,
+      ],
+      [0, 0, 0, 0],
+    );
     expect(usage.hasReclaimableArtwork, isFalse);
     final file = await File('${directory.path}/not_a_directory').create();
     await expectLater(

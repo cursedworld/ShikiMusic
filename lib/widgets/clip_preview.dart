@@ -14,11 +14,17 @@ class ClipPreview extends StatefulWidget {
     required this.controller,
     required this.cover,
     required this.onExpanded,
+    this.canRestore = false,
+    this.unavailable,
+    this.mediaTurns,
   });
 
   final ValueListenable<VideoPlayerController?> controller;
   final Widget cover;
   final ValueChanged<bool> onExpanded;
+  final bool canRestore;
+  final ValueListenable<bool>? unavailable;
+  final Animation<double>? mediaTurns;
 
   @override
   State<ClipPreview> createState() => _ClipPreviewState();
@@ -29,7 +35,8 @@ class _ClipPreviewState extends State<ClipPreview> {
 
   void _open() {
     if (_viewer != null ||
-        widget.controller.value?.value.isInitialized != true) {
+        (!widget.canRestore &&
+            widget.controller.value?.value.isInitialized != true)) {
       return;
     }
     final controller = widget.controller;
@@ -39,7 +46,8 @@ class _ClipPreviewState extends State<ClipPreview> {
       context: context,
       barrierColor: Colors.black87,
       barrierLabel: tr('close'),
-      builder: (_) => _ClipDialog(controller: controller),
+      builder: (_) =>
+          _ClipDialog(controller: controller, unavailable: widget.unavailable),
     );
     setState(() => _viewer = route);
     unawaited(Navigator.of(context, rootNavigator: true).push(route));
@@ -79,23 +87,54 @@ class _ClipPreviewState extends State<ClipPreview> {
     valueListenable: widget.controller,
     child: widget.cover,
     builder: (context, controller, cover) {
-      if (_viewer != null ||
-          controller == null ||
+      if (_viewer != null) return cover!;
+      if (controller == null ||
           !controller.value.isInitialized ||
           controller.value.size.isEmpty) {
-        return cover!;
+        if (!widget.canRestore) return cover!;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            cover!,
+            PlaybackShortcutScope(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: Colors.black54,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: tr('restore_full_clip'),
+                      icon: const Icon(
+                        Icons.download_rounded,
+                        color: Colors.white,
+                      ),
+                      onPressed: _open,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
       }
+      final video = FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox.fromSize(
+          size: controller.value.size,
+          child: VideoPlayer(controller),
+        ),
+      );
+      final turns = widget.mediaTurns;
       return PlaybackShortcutScope(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            FittedBox(
-              fit: BoxFit.cover,
-              child: SizedBox.fromSize(
-                size: controller.value.size,
-                child: VideoPlayer(controller),
-              ),
-            ),
+            if (turns == null)
+              video
+            else
+              RotationTransition(turns: turns, child: video),
             Material(
               type: MaterialType.transparency,
               child: Semantics(
@@ -112,9 +151,37 @@ class _ClipPreviewState extends State<ClipPreview> {
 }
 
 class _ClipDialog extends StatelessWidget {
-  const _ClipDialog({required this.controller});
+  const _ClipDialog({required this.controller, this.unavailable});
 
   final ValueListenable<VideoPlayerController?> controller;
+  final ValueListenable<bool>? unavailable;
+
+  Widget _waiting() {
+    final loading = CircularProgressIndicator(
+      color: Colors.white70,
+      strokeWidth: 2,
+      semanticsLabel: tr('clip_loading'),
+    );
+    final failure = unavailable;
+    if (failure == null) return loading;
+    return ValueListenableBuilder(
+      valueListenable: failure,
+      child: loading,
+      builder: (context, failed, child) => failed
+          ? Padding(
+              padding: const EdgeInsets.all(20),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  tr('clip_restore_failed'),
+                  style: const TextStyle(color: Colors.white),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : child!,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,13 +211,7 @@ class _ClipDialog extends StatelessWidget {
               child: ValueListenableBuilder(
                 valueListenable: controller,
                 builder: (context, clip, _) {
-                  if (clip == null) {
-                    return CircularProgressIndicator(
-                      color: Colors.white70,
-                      strokeWidth: 2,
-                      semanticsLabel: tr('clip_loading'),
-                    );
-                  }
+                  if (clip == null) return _waiting();
                   return AspectRatio(
                     aspectRatio: clip.value.aspectRatio,
                     child: VideoPlayer(clip),

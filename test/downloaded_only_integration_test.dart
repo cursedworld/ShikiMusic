@@ -16,6 +16,7 @@ import 'package:shiki/localization.dart';
 import 'package:shiki/screens/home_screen.dart';
 import 'package:shiki/screens/settings_screen.dart';
 import 'package:shiki/screens/statistics_screen.dart';
+import 'package:shiki/screens/storage_screen.dart';
 import 'package:shiki/statistics_store.dart';
 
 import 'fixtures/local_mp3.dart';
@@ -487,6 +488,64 @@ void main() {
               isTrue,
             );
             expect(top['tracks'], [own.id, 1, 3]);
+            expect(calls, hasLength(beforePoll));
+
+            final disposableClip = File('${profile.path}/video_1.mp4')
+              ..writeAsStringSync('original');
+            final busyClip = File('${profile.path}/video_3.mp4')
+              ..writeAsStringSync('busy');
+            final preview = File('${profile.path}/clip_preview_${'a' * 64}.mp4')
+              ..writeAsStringSync('preview');
+            state.downloadQueue.add(3);
+            await openSettings();
+            final storage = find.text(tr('storage'));
+            await tester.ensureVisible(storage);
+            await tester.pumpAndSettle();
+            await tester.tap(storage);
+            final deleteClips = find.byKey(
+              const ValueKey('storage_delete_full_clips'),
+            );
+            await until(
+              () =>
+                  deleteClips.evaluate().isNotEmpty &&
+                  tester.widget<OutlinedButton>(deleteClips).onPressed != null,
+            );
+            await tester.ensureVisible(deleteClips);
+            await tester.pumpAndSettle();
+            await tester.tap(deleteClips);
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(const ValueKey('storage_confirm_delete_full_clips')),
+            );
+            await until(() => !disposableClip.existsSync());
+            await until(
+              () => find
+                  .textContaining(
+                    tr(
+                      'storage_full_clips_skipped',
+                    ).replaceFirst('{count}', '1'),
+                  )
+                  .evaluate()
+                  .isNotEmpty,
+            );
+            expect(busyClip.readAsStringSync(), 'busy');
+            expect(preview.readAsStringSync(), 'preview');
+            expect(
+              File('${profile.path}/track_1.mp3').readAsBytesSync(),
+              fixtureMp3(),
+            );
+            state.downloadQueue.remove(3);
+            Navigator.of(tester.element(find.byType(StorageScreen))).pop();
+            await tester.pumpAndSettle();
+            await goBack();
+            final audio = state.cachedTracks.singleWhere(
+              (track) => track['id'] == 1,
+            );
+            expect(state.isTrackDownloadComplete(audio), isTrue);
+            final previousSources = sources.length;
+            state.startPlayback([audio], 0);
+            await until(() => sources.length == previousSources + 1);
+            expect(sources.last['isLocal'], isTrue);
             expect(calls, hasLength(beforePoll));
           } finally {
             await tester.pumpWidget(const SizedBox.shrink());

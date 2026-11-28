@@ -1063,7 +1063,38 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Music on this device',
     'ja': '端末内の曲',
   },
-  'storage_clips': {'ru': 'Клипы', 'en': 'Videos', 'ja': 'ミュージックビデオ'},
+  'storage_full_clips': {
+    'ru': 'Полные клипы',
+    'en': 'Full clips',
+    'ja': 'フルサイズの動画',
+  },
+  'storage_clip_previews': {
+    'ru': 'Лёгкие превью',
+    'en': 'Clip previews',
+    'ja': '軽量プレビュー',
+  },
+  'storage_delete_full_clips': {
+    'ru': 'Удалить полные клипы',
+    'en': 'Delete full clips',
+    'ja': 'フルサイズの動画を削除',
+  },
+  'storage_delete': {'ru': 'Удалить', 'en': 'Delete', 'ja': '削除'},
+  'storage_full_clips_hint': {
+    'ru':
+        'Музыка и превью останутся. Открытые клипы и загрузки не затрагиваются.',
+    'en': 'Music and previews stay. Open clips and downloads are skipped.',
+    'ja': '音楽とプレビューは残ります。再生中やダウンロード中の動画は削除しません。',
+  },
+  'storage_full_clips_skipped': {
+    'ru': 'Пропущено занятых файлов: {count}.',
+    'en': 'Files in use skipped: {count}.',
+    'ja': '使用中のためスキップ：{count}件。',
+  },
+  'storage_full_clips_failed': {
+    'ru': 'Не удалось удалить все полные клипы.',
+    'en': 'Some full clips could not be deleted.',
+    'ja': '一部のフルサイズ動画を削除できませんでした。',
+  },
   'storage_artwork': {'ru': 'Обложки', 'en': 'Artwork', 'ja': 'カバー画像'},
   'storage_reclaimable': {
     'ru': 'Можно освободить',
@@ -1372,6 +1403,16 @@ const Map<String, Map<String, String>> _translations = {
     'ru': 'Клип загружается',
     'en': 'Loading video',
     'ja': '動画を読み込み中',
+  },
+  'restore_full_clip': {
+    'ru': 'Скачать полный клип',
+    'en': 'Download full clip',
+    'ja': 'フルサイズの動画をダウンロード',
+  },
+  'clip_restore_failed': {
+    'ru': 'Не удалось открыть клип. Закрой окно и попробуй ещё раз.',
+    'en': 'Could not open the clip. Close this window and try again.',
+    'ja': '動画を開けませんでした。ウィンドウを閉じて、もう一度お試しください。',
   },
   'download_album': {
     'ru': 'Скачать альбом',

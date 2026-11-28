@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../disposable_cache.dart';
+import '../full_clip_cache.dart';
 import '../globals.dart' show languageNotifier;
 import '../localization.dart';
 
@@ -9,10 +10,12 @@ class StorageScreen extends StatefulWidget {
     super.key,
     required this.loadUsage,
     required this.clearCache,
+    this.clearFullClips,
   });
 
   final Future<StorageUsage> Function() loadUsage;
   final Future<ArtworkCleanupResult> Function() clearCache;
+  final Future<FullClipCleanupResult> Function()? clearFullClips;
 
   @override
   State<StorageScreen> createState() => _StorageScreenState();
@@ -26,6 +29,7 @@ class _StorageScreenState extends State<StorageScreen> {
   late Future<StorageUsage> _usage;
   bool _clearing = false;
   ArtworkCleanupResult? _lastCleanup;
+  FullClipCleanupResult? _lastClipCleanup;
 
   @override
   void initState() {
@@ -42,7 +46,7 @@ class _StorageScreenState extends State<StorageScreen> {
     });
   }
 
-  Future<void> _confirmAndClear(StorageUsage usage) async {
+  Future<bool> _confirm(int bytes, {bool clips = false}) async {
     // Use the route result for explicit confirmation, including keyboard use.
     // https://api.flutter.dev/flutter/material/showDialog.html
     final confirmed = await showDialog<bool>(
@@ -50,11 +54,14 @@ class _StorageScreenState extends State<StorageScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: _surface,
         scrollable: true,
-        title: Text(tr('clear_cache'), style: const TextStyle(color: _text)),
+        title: Text(
+          tr(clips ? 'storage_delete_full_clips' : 'clear_cache'),
+          style: const TextStyle(color: _text),
+        ),
         content: Text(
           [
-            _withSize('storage_estimated', usage.reclaimableBytes),
-            tr('clear_cache_body'),
+            _withSize('storage_estimated', bytes),
+            tr(clips ? 'storage_full_clips_hint' : 'clear_cache_body'),
           ].join('\n\n'),
           style: const TextStyle(color: _muted),
         ),
@@ -65,17 +72,33 @@ class _StorageScreenState extends State<StorageScreen> {
             child: Text(tr('cancel'), style: const TextStyle(color: _text)),
           ),
           TextButton(
-            key: const ValueKey('storage_confirm_clear'),
+            key: ValueKey(
+              clips
+                  ? 'storage_confirm_delete_full_clips'
+                  : 'storage_confirm_clear',
+            ),
             onPressed: () => Navigator.pop(context, true),
-            child: Text(tr('clear'), style: const TextStyle(color: _text)),
+            child: Text(
+              tr(clips ? 'storage_delete' : 'clear'),
+              style: TextStyle(
+                color: clips ? Theme.of(context).colorScheme.error : _text,
+              ),
+            ),
           ),
         ],
       ),
     );
-    if (confirmed != true || !mounted || _clearing) return;
+    return confirmed == true;
+  }
+
+  Future<void> _confirmAndClear(StorageUsage usage) async {
+    if (!await _confirm(usage.reclaimableBytes) || !mounted || _clearing) {
+      return;
+    }
     setState(() {
       _clearing = true;
       _lastCleanup = null;
+      _lastClipCleanup = null;
     });
     ArtworkCleanupResult result;
     try {
@@ -91,6 +114,33 @@ class _StorageScreenState extends State<StorageScreen> {
       _clearing = false;
       _lastCleanup = result;
       if (refreshed != null) _usage = refreshed;
+    });
+  }
+
+  Future<void> _confirmAndDeleteClips(StorageUsage usage) async {
+    final clear = widget.clearFullClips;
+    if (clear == null ||
+        !await _confirm(usage.reclaimableFullClipBytes, clips: true) ||
+        !mounted ||
+        _clearing) {
+      return;
+    }
+    setState(() {
+      _clearing = true;
+      _lastCleanup = null;
+      _lastClipCleanup = null;
+    });
+    FullClipCleanupResult result;
+    try {
+      result = await clear();
+    } catch (_) {
+      result = const FullClipCleanupResult(failed: true);
+    }
+    if (!mounted) return;
+    setState(() {
+      _clearing = false;
+      _lastClipCleanup = result;
+      _usage = Future<StorageUsage>.sync(widget.loadUsage);
     });
   }
 
@@ -114,6 +164,12 @@ class _StorageScreenState extends State<StorageScreen> {
               final reading = snapshot.connectionState != ConnectionState.done;
               final usage = snapshot.data;
               final result = _lastCleanup;
+              final clips = _lastClipCleanup;
+              final message = clips != null
+                  ? _clipCleanupMessage(clips)
+                  : result == null
+                  ? null
+                  : _cleanupMessage(result);
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 children: [
@@ -150,7 +206,8 @@ class _StorageScreenState extends State<StorageScreen> {
                     ),
                   ] else ...[
                     _sizeRow('storage_music', usage?.audioBytes),
-                    _sizeRow('storage_clips', usage?.clipBytes),
+                    _sizeRow('storage_full_clips', usage?.fullClipBytes),
+                    _sizeRow('storage_clip_previews', usage?.clipPreviewBytes),
                     _sizeRow('storage_artwork', usage?.artworkBytes),
                     const Divider(height: 28),
                     _sizeRow('storage_reclaimable', usage?.reclaimableBytes),
@@ -172,13 +229,34 @@ class _StorageScreenState extends State<StorageScreen> {
                         child: Text(tr('clear_cache')),
                       ),
                     ),
+                    if (widget.clearFullClips != null) ...[
+                      const Divider(height: 28),
+                      Text(
+                        tr('storage_full_clips_hint'),
+                        style: const TextStyle(color: _muted),
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton(
+                          key: const ValueKey('storage_delete_full_clips'),
+                          onPressed:
+                              reading ||
+                                  _clearing ||
+                                  (usage?.reclaimableFullClipBytes ?? 0) == 0
+                              ? null
+                              : () => _confirmAndDeleteClips(usage!),
+                          child: Text(tr('storage_delete_full_clips')),
+                        ),
+                      ),
+                    ],
                   ],
-                  if (result != null) ...[
+                  if (message != null) ...[
                     const SizedBox(height: 12),
                     Semantics(
                       liveRegion: true,
                       child: Text(
-                        _cleanupMessage(result),
+                        message,
                         style: const TextStyle(color: _text),
                       ),
                     ),
@@ -218,6 +296,15 @@ String _cleanupMessage(ArtworkCleanupResult result) {
   ];
   return lines.isEmpty ? tr('storage_no_files_to_clear') : lines.join('\n');
 }
+
+String _clipCleanupMessage(FullClipCleanupResult result) => [
+  _withSize('storage_freed', result.removedBytes),
+  if (result.skippedFiles > 0)
+    tr(
+      'storage_full_clips_skipped',
+    ).replaceFirst('{count}', '${result.skippedFiles}'),
+  if (result.failed) tr('storage_full_clips_failed'),
+].join('\n');
 
 String _withSize(String key, int bytes) =>
     tr(key).replaceAll('{size}', _formatSize(bytes));

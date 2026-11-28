@@ -118,6 +118,7 @@ class TrackUpdateMonitor {
     this.onCheckSucceeded,
     this.onCheckFailed,
     this.includeVideo = true,
+    this.isFullClipEvicted,
   }) : _base = serverBase ?? configuredServerBaseUrl,
        _client = client ?? http.Client(),
        _ownsClient = client == null,
@@ -137,6 +138,7 @@ class TrackUpdateMonitor {
   final VoidCallback? onCheckSucceeded;
   final void Function(Object error)? onCheckFailed;
   final bool includeVideo;
+  final bool Function(int id)? isFullClipEvicted;
   final offers = ValueNotifier<List<TrackUpdateOffer>>(const []);
   final Map<int, _LocalTrack> _local = {};
   final Map<String, String> _etags = {};
@@ -165,8 +167,55 @@ class TrackUpdateMonitor {
 
   File lyricsFile(int id) =>
       File('${directory.path}/${_local[id]?.lyricsName ?? 'track_$id.lrc'}');
-  File videoFile(int id) =>
-      File('${directory.path}/${_local[id]?.videoName ?? 'video_$id.mp4'}');
+  File videoFile(int id) => File(
+    '${directory.path}/${_availableVideoName(id, _local[id]) ?? 'video_$id.mp4'}',
+  );
+
+  Iterable<int> get registeredVideoTrackIds sync* {
+    for (final entry in _local.entries) {
+      if (entry.value.videoName != null) yield entry.key;
+    }
+  }
+
+  String? _availableVideoName(int id, _LocalTrack? record) {
+    final name = record?.videoName;
+    if (name == null || isFullClipEvicted?.call(id) != true) return name;
+    // An eviction can leave an old version pointer on disk. Do not download
+    // to that stale path; the next explicit restore will register its copy.
+    return FileSystemEntity.typeSync(
+              '${directory.path}/$name',
+              followLinks: false,
+            ) ==
+            FileSystemEntityType.file
+        ? name
+        : null;
+  }
+
+  bool _hasMediaChange(
+    int id,
+    _LocalTrack local,
+    TrackContentVersions remote,
+  ) =>
+      (local.hasAudio &&
+          remote.audio != null &&
+          remote.audio != local.versions.audio) ||
+      remote.lyrics != local.versions.lyrics ||
+      (includeVideo &&
+          remote.video != null &&
+          remote.video != local.versions.video &&
+          _availableVideoName(id, local) != null);
+
+  bool _isStillOffered(TrackUpdateOffer offer) {
+    final local = _local[offer.id];
+    return local != null && _hasMediaChange(offer.id, local, offer.versions);
+  }
+
+  void noteFullClipCleanup() {
+    if (_closed) return;
+    _localGeneration++;
+    _publish(offers.value.where(_isStillOffered).toList());
+  }
+
   bool hasManagedLyrics(int id) =>
       _local[id]?.lyricsName ==
       'track_${id}_${_local[id]?.versions.lyrics}.lrc';
@@ -365,7 +414,9 @@ class TrackUpdateMonitor {
       audio.uri.pathSegments.last,
       await lrc.exists() ? lrc.uri.pathSegments.last : null,
       hasAudio: hasAudio,
-      videoName: hasVideo ? video.uri.pathSegments.last : _local[id]?.videoName,
+      videoName: hasVideo
+          ? video.uri.pathSegments.last
+          : _availableVideoName(id, _local[id]),
     );
   }
 
@@ -376,7 +427,9 @@ class TrackUpdateMonitor {
     final old = _local[id];
     final newAudio = !(old?.hasAudio ?? false) && await audioFile(id).exists();
     final newVideo =
-        includeVideo && old?.videoName == null && await videoFile(id).exists();
+        includeVideo &&
+        _availableVideoName(id, old) == null &&
+        await videoFile(id).exists();
     if (!newAudio && !newVideo) {
       return;
     }
@@ -537,15 +590,7 @@ class TrackUpdateMonitor {
               changedIndex = true;
             }
             final local = _local[id]!;
-            final changedMedia =
-                (local.hasAudio &&
-                    remote.audio != null &&
-                    remote.audio != local.versions.audio) ||
-                remote.lyrics != local.versions.lyrics ||
-                (includeVideo &&
-                    local.videoName != null &&
-                    remote.video != null &&
-                    remote.video != local.versions.video);
+            final changedMedia = _hasMediaChange(id, local, remote);
             if (!changedMedia && remote.metadata != local.versions.metadata) {
               _local[id] = _LocalTrack(
                 TrackContentVersions(
@@ -576,7 +621,7 @@ class TrackUpdateMonitor {
         if (!isCurrent()) return;
         if (changedIndex) await _save(_local);
         if (!isCurrent()) return;
-        _publish(pending);
+        _publish(pending.where(_isStillOffered).toList());
         // Discard batches for files the user explicitly removed.
         final batches = <String>{};
         for (var offset = 0; offset < ids.length; offset += 100) {
@@ -624,7 +669,7 @@ class TrackUpdateMonitor {
     final old = _local[offer.id];
     if (old == null) throw StateError('No local track to update');
     var audioName = old.audioName;
-    var videoName = old.videoName;
+    var videoName = _availableVideoName(offer.id, old);
     if (old.hasAudio &&
         remote.audio != null &&
         remote.audio != old.versions.audio) {
@@ -648,7 +693,7 @@ class TrackUpdateMonitor {
       }
     }
     if (includeVideo &&
-        old.videoName != null &&
+        videoName != null &&
         remote.video != null &&
         remote.video != old.versions.video) {
       final source = track['video_file']?.toString();

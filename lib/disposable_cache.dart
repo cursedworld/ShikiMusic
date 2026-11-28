@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'full_clip_cache.dart';
 import 'local_music_catalog.dart';
 import 'playlist_artwork.dart';
 
@@ -17,20 +18,24 @@ final RegExp _artworkTemporary = RegExp(
 );
 
 final _serverAudio = RegExp(r'^track_\d+(?:_[a-f0-9]{64})?\.mp3$');
-final _serverClip = RegExp(r'^video_\d+(?:_[a-f0-9]{64})?\.mp4$');
-final _localClip = RegExp(r'^local_video_[a-f0-9]{64}\.mp4$');
 final _clipPreview = RegExp(r'^clip_preview_[a-f0-9]{64}\.mp4$');
 
 class StorageUsage {
   const StorageUsage({
     this.audioBytes = 0,
-    this.clipBytes = 0,
+    this.fullClipBytes = 0,
+    this.clipPreviewBytes = 0,
+    this.reclaimableFullClipBytes = 0,
     this.artworkBytes = 0,
     this.reclaimableBytes = 0,
     this.hasReclaimableArtwork = false,
   });
 
-  final int audioBytes, clipBytes, artworkBytes, reclaimableBytes;
+  final int audioBytes,
+      fullClipBytes,
+      clipPreviewBytes,
+      reclaimableFullClipBytes;
+  final int artworkBytes, reclaimableBytes;
   final bool hasReclaimableArtwork;
 }
 
@@ -82,12 +87,15 @@ Future<StorageUsage> readStorageUsage(
   Directory directory, {
   required Set<int> protectedTrackIds,
   required Set<int> protectedArtistIds,
+  Set<String> ownedFullClipKeys = const {},
+  bool Function(ManagedFullClip)? isFullClipBusy,
   DateTime? now,
 }) async {
   final root = Directory(await directory.resolveSymbolicLinks());
   final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 1));
   final legacy = Directory('${root.path}/local_music');
-  var audio = 0, clips = 0, artwork = 0, reclaimable = 0;
+  var audio = 0, fullClips = 0, previews = 0, reclaimableClips = 0;
+  var artwork = 0, reclaimable = 0;
   var hasReclaimable = false;
 
   Future<void> count(Directory source, {required bool legacy}) async {
@@ -97,11 +105,8 @@ Future<StorageUsage> readStorageUsage(
       final isAudio =
           (local && name.endsWith('.mp3')) ||
           (!legacy && _serverAudio.hasMatch(name));
-      final isClip =
-          !legacy &&
-          (_serverClip.hasMatch(name) ||
-              _localClip.hasMatch(name) ||
-              _clipPreview.hasMatch(name));
+      final fullClip = legacy ? null : ManagedFullClip.parse(name);
+      final isPreview = !legacy && _clipPreview.hasMatch(name);
       final isArtwork =
           (local && name.endsWith('.jpg')) ||
           (!legacy &&
@@ -109,13 +114,21 @@ Future<StorageUsage> readStorageUsage(
                   _artistArtwork.hasMatch(name) ||
                   _artworkTemporary.hasMatch(name) ||
                   isPortablePlaylistArtwork(name)));
-      if (!isAudio && !isClip && !isArtwork) continue;
+      if (!isAudio && fullClip == null && !isPreview && !isArtwork) {
+        continue;
+      }
       final stat = await file.stat();
       if (stat.type != FileSystemEntityType.file) continue;
       if (isAudio) {
         audio += stat.size;
-      } else if (isClip) {
-        clips += stat.size;
+      } else if (fullClip != null) {
+        fullClips += stat.size;
+        if (ownedFullClipKeys.contains(fullClip.key) &&
+            isFullClipBusy?.call(fullClip) != true) {
+          reclaimableClips += stat.size;
+        }
+      } else if (isPreview) {
+        previews += stat.size;
       } else {
         artwork += stat.size;
         if (!legacy &&
@@ -138,7 +151,9 @@ Future<StorageUsage> readStorageUsage(
   }
   return StorageUsage(
     audioBytes: audio,
-    clipBytes: clips,
+    fullClipBytes: fullClips,
+    clipPreviewBytes: previews,
+    reclaimableFullClipBytes: reclaimableClips,
     artworkBytes: artwork,
     reclaimableBytes: reclaimable,
     hasReclaimableArtwork: hasReclaimable,

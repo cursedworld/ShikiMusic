@@ -213,6 +213,7 @@ bool _sameStamp(FileStat first, FileStat second) =>
   required bool previewReady,
   required bool canFetchPreview,
   required bool canFetchOriginal,
+  bool originalEvicted = false,
 }) {
   final fetchPreview = !expanded && !previewReady && canFetchPreview;
   return (
@@ -221,6 +222,6 @@ bool _sameStamp(FileStat first, FileStat second) =>
     fetchOriginal:
         !originalReady &&
         canFetchOriginal &&
-        (expanded || (!previewReady && !fetchPreview)),
+        (expanded || (!originalEvicted && !previewReady && !fetchPreview)),
   );
 }

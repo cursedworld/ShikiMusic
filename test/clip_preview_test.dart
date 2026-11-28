@@ -1,5 +1,6 @@
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,9 +32,11 @@ VideoPlayerController _clip([Size size = const Size(1280, 720)]) {
 
 Future<ValueNotifier<VideoPlayerController?>> _showPreview(
   WidgetTester tester,
-  VideoPlayerController controller, {
+  VideoPlayerController? controller, {
   ValueChanged<bool>? onExpanded,
   ValueNotifier<int?>? track,
+  bool canRestore = false,
+  ValueListenable<bool>? unavailable,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1280, 720);
@@ -60,6 +63,8 @@ Future<ValueNotifier<VideoPlayerController?>> _showPreview(
                         controller: source,
                         cover: child!,
                         onExpanded: onExpanded ?? (_) {},
+                        canRestore: canRestore,
+                        unavailable: unavailable,
                       ),
                 child: _cover,
               ),
@@ -76,6 +81,45 @@ Future<ValueNotifier<VideoPlayerController?>> _showPreview(
 void main() {
   final video = find.byType(VideoPlayer, skipOffstage: false);
   final frame = find.byKey(_frame);
+
+  testWidgets('a cover can request a removed original explicitly and retry', (
+    tester,
+  ) async {
+    final changes = <bool>[];
+    final unavailable = ValueNotifier(false);
+    addTearDown(unavailable.dispose);
+    final source = await _showPreview(
+      tester,
+      null,
+      canRestore: true,
+      unavailable: unavailable,
+      onExpanded: changes.add,
+    );
+    final restore = find.byTooltip(tr('restore_full_clip'));
+    expect(restore, findsOneWidget);
+    expect(changes, isEmpty);
+    await tester.tap(restore);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(frame, findsOneWidget);
+    expect(changes, [true]);
+    expect(video, findsNothing);
+    unavailable.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text(tr('clip_restore_failed')), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(changes, [true, false]);
+
+    unavailable.value = false;
+    await tester.tap(restore);
+    await tester.pump();
+    source.value = _clip();
+    await tester.pumpAndSettle();
+    expect(frame, findsOneWidget);
+    expect(video, findsOneWidget);
+    expect(changes, [true, false, true]);
+  });
 
   testWidgets(
     'hovering the clip leaves it clear but keeps its accessible name',
