@@ -41,6 +41,7 @@ class ArtistScreen extends StatefulWidget {
   final ValueChanged<Map>? onRemoveLocalMusic;
   final ValueChanged<Map>? onMatchLocalMusic;
   final VoidCallback? Function(Map)? trackDetailsAction;
+  final ValueChanged<List<dynamic>>? onAnalyzeLoudness;
   final bool Function(dynamic track) isTrackDownloaded;
   final bool Function(int trackId) isTrackFavorited;
   final bool Function(int trackId) isDownloading;
@@ -70,6 +71,7 @@ class ArtistScreen extends StatefulWidget {
     this.onRemoveLocalMusic,
     this.onMatchLocalMusic,
     this.trackDetailsAction,
+    this.onAnalyzeLoudness,
     required this.isTrackDownloaded,
     required this.isTrackFavorited,
     required this.isDownloading,
@@ -408,6 +410,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
       _selection.retain(filteredTracks.map((track) => track['id'] as int));
     }
     final selectedTracks = _selection.inOrder(filteredTracks);
+    final selectionHasLocalMusic = selectedTracks.any(isLocalMusic);
     final allSelectedFavorited =
         selectedTracks.isNotEmpty &&
         selectedTracks.every(
@@ -849,6 +852,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
                         final isFav = widget.isTrackFavorited(trackId);
                         final isSelected = _selection.contains(trackId as int);
                         final targets = isSelected ? selectedTracks : [track];
+                        final canAnalyzeLoudness =
+                            widget.onAnalyzeLoudness != null &&
+                            (isSelected
+                                ? selectionHasLocalMusic
+                                : isLocalMusic(track));
                         final rowFav = isSelected
                             ? allSelectedFavorited
                             : isFav;
@@ -978,6 +986,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                                     },
                                   ),
                                 if (editDetails != null ||
+                                    canAnalyzeLoudness ||
                                     canPlayNext ||
                                     (!localOnly &&
                                         isLocalMusic(track) &&
@@ -985,6 +994,10 @@ class _ArtistScreenState extends State<ArtistScreen> {
                                   TrackPlayNextMenu(
                                     key: ValueKey('artist_play_next_$trackId'),
                                     onEditDetails: editDetails,
+                                    onAnalyzeLoudness: canAnalyzeLoudness
+                                        ? () =>
+                                              widget.onAnalyzeLoudness!(targets)
+                                        : null,
                                     onPlayNext: canPlayNext
                                         ? () => widget.onPlayNext!(targets)
                                         : null,

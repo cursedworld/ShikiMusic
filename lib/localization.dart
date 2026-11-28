@@ -876,10 +876,74 @@ const Map<String, Map<String, String>> _translations = {
   },
   'replay_gain_hint': {
     'ru':
-        'Приглушает громкие MP3 с тегом ReplayGain. Треки без тега звучат как раньше.',
+        'Приглушает громкие MP3 по тегу ReplayGain или замеру. Свои MP3 можно измерить из меню трека.',
     'en':
-        'Turns down loud MP3s with ReplayGain tags. Untagged tracks play as before.',
-    'ja': 'ReplayGain タグ付きの大きな音の MP3 を抑えます。タグなしの曲はそのままです。',
+        'Turns down loud MP3s using ReplayGain or a measurement. Measure your own MP3s from the track menu.',
+    'ja': 'ReplayGain タグや測定結果に基づいて大きな音を抑えます。追加した MP3 は曲のメニューから測定できます。',
+  },
+  'loudness_title': {
+    'ru': 'Измерить громкость',
+    'en': 'Measure loudness',
+    'ja': '音量を測定',
+  },
+  'loudness_start': {'ru': 'Измерить', 'en': 'Measure', 'ja': '測定する'},
+  'loudness_intro': {
+    'ru': 'Выбрано MP3: {count}. Плеер измерит громкость, не меняя файлы.',
+    'en':
+        'Selected MP3s: {count}. The player measures loudness without changing the files.',
+    'ja': '選択した MP3：{count}。ファイルを変更せずに音量を測定します。',
+  },
+  'loudness_progress': {
+    'ru': 'Трек {index} из {count}',
+    'en': 'Track {index} of {count}',
+    'ja': '{count} 曲中 {index} 曲目',
+  },
+  'loudness_saving': {
+    'ru': 'Сохраняю результаты…',
+    'en': 'Saving results…',
+    'ja': '結果を保存中…',
+  },
+  'loudness_stopping': {
+    'ru': 'Отменяю измерение…',
+    'en': 'Cancelling…',
+    'ja': 'キャンセル中…',
+  },
+  'loudness_cancelled': {
+    'ru': 'Измерение отменено. Новые результаты не сохранены.',
+    'en': 'Measurement cancelled. No new results were saved.',
+    'ja': '測定をキャンセルしました。新しい結果は保存していません。',
+  },
+  'loudness_save_failed': {
+    'ru': 'Не удалось сохранить результаты. Громкость не изменится.',
+    'en': 'Could not save the results. Playback volume will not change.',
+    'ja': '結果を保存できませんでした。再生音量は変わりません。',
+  },
+  'loudness_measured': {
+    'ru': 'Измерено: {count}',
+    'en': 'Measured: {count}',
+    'ja': '測定済み：{count}',
+  },
+  'loudness_tagged': {
+    'ru': 'Уже есть ReplayGain: {count}',
+    'en': 'Already have ReplayGain: {count}',
+    'ja': 'ReplayGain タグあり：{count}',
+  },
+  'loudness_cached': {
+    'ru': 'Измерены раньше: {count}',
+    'en': 'Previously measured: {count}',
+    'ja': '前に測定済み：{count}',
+  },
+  'loudness_failed': {
+    'ru': 'Не удалось измерить: {count}',
+    'en': 'Could not measure: {count}',
+    'ja': '測定できなかった曲：{count}',
+  },
+  'loudness_apply_hint': {
+    'ru':
+        'Результат подхватится при следующем открытии трека, если включено выравнивание громкости.',
+    'en':
+        'With loudness matching on, the result takes effect the next time the track loads.',
+    'ja': '音量をそろえる設定がオンなら、次に曲を読み込むときに結果が適用されます。',
   },
   'smooth_track_transitions': {
     'ru': 'Плавные переходы',

@@ -70,6 +70,8 @@ track_details.json
 full_clip_evictions.json
 offline_artists.json
 local_music.json
+local_loudness.json
+local_loudness.json.tmp.*
 lyric_offsets.json
 local_lyric_offsets.json
 listening_statistics.sqlite*

@@ -2,8 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiki/local_loudness.dart';
+import 'package:shiki/local_music_catalog.dart';
 import 'package:shiki/lyric_timing.dart';
+import 'package:shiki/mp3_loudness_worker.dart';
 import 'package:shiki/playback_deck.dart';
 import 'package:shiki/track_crossfade.dart';
 
@@ -158,6 +162,42 @@ void main() {
       expect(player.output, .8);
     },
   );
+
+  test('a manual measurement takes effect on the next source load', () async {
+    final library = await Directory.systemTemp.createTemp('shiki-owned-gain-');
+    addTearDown(() => library.delete(recursive: true));
+    final bytes = fixtureMp3();
+    final digest = sha256.convert(bytes).toString();
+    final file = await localMusicAsset(
+      library,
+      localAudioName(digest),
+    ).writeAsBytes(bytes);
+    final store = LocalLoudnessStore(
+      library,
+      measure: (_, _, _) async => -11.9794,
+    );
+    final player = _Audio();
+    final deck = PlaybackDeck(
+      volume: .8,
+      fadeEnabled: false,
+      replayGainEnabled: true,
+      onError: (error) => fail('$error'),
+      player: player,
+      trackGainReader: store.gainForSource,
+    );
+    addTearDown(deck.dispose);
+    await deck.fade.setVolume(.8);
+    await deck.prepare(file.path);
+    await deck.resume();
+    await store.scan([digest], cancellation: LoudnessCancellation());
+    await deck.fade.setVolume(.6);
+    expect(player.output, .6);
+    expect(player.operations, ['source', 'resume']);
+    await deck.prepare(file.path);
+    expect(player.output, closeTo(.3, 1e-6));
+    await deck.fade.setVolume(0);
+    expect(player.output, 0);
+  });
 
   test(
     'crossfade keeps each tag gain and the handoff does not apply it twice',

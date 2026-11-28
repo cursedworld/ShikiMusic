@@ -177,6 +177,7 @@ class TrackPlayNextMenu extends StatelessWidget {
     this.onPlaylistSelected,
     this.onMatchLocal,
     this.onEditDetails,
+    this.onAnalyzeLoudness,
   });
 
   final VoidCallback? onPlayNext;
@@ -185,10 +186,12 @@ class TrackPlayNextMenu extends StatelessWidget {
   final ValueChanged<int>? onPlaylistSelected;
   final VoidCallback? onMatchLocal;
   final VoidCallback? onEditDetails;
+  final VoidCallback? onAnalyzeLoudness;
 
   static const _next = 'play_next';
   static const _match = 'match_local';
   static const _details = 'track_details';
+  static const _loudness = 'analyze_loudness';
 
   @override
   Widget build(BuildContext context) {
@@ -200,7 +203,10 @@ class TrackPlayNextMenu extends StatelessWidget {
     };
 
     final hasTrackActions =
-        onPlayNext != null || onMatchLocal != null || onEditDetails != null;
+        onPlayNext != null ||
+        onMatchLocal != null ||
+        onEditDetails != null ||
+        onAnalyzeLoudness != null;
     PopupMenuItem<Object> entry(Object value, String title) =>
         PopupMenuItem<Object>(
           value: value,
@@ -240,6 +246,8 @@ class TrackPlayNextMenu extends StatelessWidget {
           onMatchLocal?.call();
         } else if (item == _details) {
           onEditDetails?.call();
+        } else if (item == _loudness) {
+          onAnalyzeLoudness?.call();
         } else if (item is int) {
           onPlaylistSelected?.call(item);
         }
@@ -251,6 +259,7 @@ class TrackPlayNextMenu extends StatelessWidget {
             tr(playNextCount > 1 ? 'play_next_selection' : 'play_next_track'),
           ),
         if (onEditDetails != null) entry(_details, tr('track_details')),
+        if (onAnalyzeLoudness != null) entry(_loudness, tr('loudness_title')),
         if (onMatchLocal != null) entry(_match, tr('local_match_on_server')),
         if (hasTrackActions && playlists.isNotEmpty) divider,
         for (final playlist in playlists.entries)

@@ -103,4 +103,24 @@ void main() {
     expect(picked, [21]);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('loudness has its own action and does not start playback', (
+    tester,
+  ) async {
+    var scans = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrackPlayNextMenu(onAnalyzeLoudness: () => scans++),
+        ),
+      ),
+    );
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    expect(scans, 0);
+    expect(find.text('Play next'), findsNothing);
+    await tester.tap(find.text('Measure loudness'));
+    await tester.pumpAndSettle();
+    expect(scans, 1);
+  });
 }

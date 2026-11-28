@@ -162,7 +162,7 @@ flutter build windows --release
 
 ### Android
 
-Настройте Android SDK и проверьте его через `flutter doctor -v`.
+Настройте Android SDK, установите NDK и CMake 3.22.1 через SDK Manager и проверьте окружение командой `flutter doctor -v`.
 
 ```bash
 flutter build apk --release

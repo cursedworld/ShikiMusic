@@ -197,14 +197,18 @@ final _decibelTag = RegExp(
 );
 
 /// Reads a local MP3's existing track gain, returning a factor in (0, 1].
+Future<double> readMp3TrackGain(String path) async =>
+    await readMp3TrackGainTag(path) ?? 1;
+
+/// Null means no usable track tag; 1 also represents valid nonnegative tags.
 /// No audio decoding or artwork read for ordinary tags; the legacy ID3
 /// tag-wide unsync flag needs the existing bounded deunsynchronisation pass.
-Future<double> readMp3TrackGain(String path) async {
+Future<double?> readMp3TrackGainTag(String path) async {
   try {
     final reader = await File(path).open();
     try {
       final id3 = _id3Header(await reader.read(10), await reader.length());
-      if (id3 == null || !_canReadTag(id3)) return 1;
+      if (id3 == null || !_canReadTag(id3)) return null;
       final legacy = _legacyUnsynced(id3)
           ? _deunsync(await reader.read(id3.size))
           : null;
@@ -218,7 +222,7 @@ Future<double> readMp3TrackGain(String path) async {
           ? await readAt(0, math.min(4, length))
           : Uint8List(0);
       final first = _id3FramesStart(id3, prefix);
-      if (first == null) return 1;
+      if (first == null) return null;
       var start = first;
       final headerSize = _id3FrameHeaderSize(id3);
       for (
@@ -258,7 +262,7 @@ Future<double> readMp3TrackGain(String path) async {
   } on FileSystemException {
     // Tag lookup is optional. Includes files removed during a source switch.
   }
-  return 1;
+  return null;
 }
 
 Future<Uint8List> _readId3Bytes(

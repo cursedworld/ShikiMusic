@@ -43,6 +43,7 @@ import '../lyric_timing_proposals.dart';
 import '../lyrics_search.dart';
 import '../listening_statistics.dart';
 import '../local_download_remover.dart';
+import '../local_loudness.dart';
 import '../local_music_catalog.dart';
 import '../local_music_import.dart';
 import '../local_music_metadata.dart';
@@ -52,6 +53,7 @@ import '../linux_media_session.dart';
 import '../statistics_store.dart';
 import '../media_file_downloader.dart';
 import '../music_import.dart';
+import '../mp3_loudness_worker.dart';
 import '../clip_preview_cache.dart';
 import '../clip_retry_gate.dart';
 import '../perf/frame_metrics.dart';
@@ -78,6 +80,7 @@ import '../widgets/clip_preview.dart';
 import '../widgets/desktop_player_panel.dart';
 import '../widgets/player_backdrop.dart';
 import '../widgets/local_music_import_dialog.dart';
+import '../widgets/loudness_analysis_dialog.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/mobile_playback_controls.dart';
 import '../widgets/now_playing_artist.dart';
@@ -526,6 +529,7 @@ class MainAppScreenState extends State<MainAppScreen>
   List<dynamic>? _serverTrackCache;
   List<dynamic> get _serverTracks => _serverTrackCache ?? cachedTracks;
   TrackDetailsStore? _trackDetails;
+  late final _loudness = LocalLoudnessStore(Directory(localPath));
   List<LocalMusicEntry> _ownEntries = const [];
   Map<int, Map<String, Object?>> _ownTracks = const {};
   Set<int> _matchedLocalServerIds = const {};
@@ -4575,6 +4579,9 @@ class MainAppScreenState extends State<MainAppScreen>
               unawaited(_confirmRemoveOwnTrack(track)),
           onMatchLocalMusic: (track) => unawaited(_matchOwnTrack(track)),
           trackDetailsAction: _trackDetailsAction,
+          onAnalyzeLoudness: supportsMp3LoudnessAnalysis
+              ? _showLoudnessAnalysis
+              : null,
           isTrackDownloaded: (t) => isTrackDownloadComplete(t),
           isTrackFavorited: (id) => favs.contains(id),
           isDownloading: (id) => downloadQueue.contains(id),
@@ -4594,6 +4601,26 @@ class MainAppScreenState extends State<MainAppScreen>
     final key = store.bind(track);
     if (key == null) return null;
     return () => unawaited(_editTrackDetails(track, store, key));
+  }
+
+  void _showLoudnessAnalysis(List<dynamic> tracks) {
+    if (!mounted || _stateDisposing || localPath.isEmpty) return;
+    final digests = tracks.map(localTrackDigest).whereType<String>().toSet();
+    if (digests.isEmpty) return;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => LoudnessAnalysisDialog(
+          count: digests.length,
+          scan: (cancel, progress) => _loudness.scan(
+            digests,
+            cancellation: cancel,
+            onProgress: progress,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _editTrackDetails(
@@ -5472,6 +5499,7 @@ class MainAppScreenState extends State<MainAppScreen>
         volume: volume,
         fadeEnabled: _transitionMode != TrackTransitionMode.off,
         replayGainEnabled: replayGainEnabledNotifier.value,
+        trackGainReader: (path) => _loudness.gainForSource(path),
         onError: _logAudioError,
         context: isDesktop
             ? null
@@ -8330,6 +8358,7 @@ class MainAppScreenState extends State<MainAppScreen>
       trackSelection.retain(finalList.map((track) => track['id'] as int));
     }
     final selectedTracks = trackSelection.inOrder(finalList);
+    final selectionHasLocalMusic = selectedTracks.any(isLocalMusic);
     final allSelectedFavorited =
         selectedTracks.isNotEmpty &&
         selectedTracks.every((track) => favs.contains(track['id']));
@@ -8643,6 +8672,9 @@ class MainAppScreenState extends State<MainAppScreen>
                         final actionTracks = isSelected
                             ? selectedTracks
                             : [currentObject];
+                        final canAnalyzeLoudness =
+                            supportsMp3LoudnessAnalysis &&
+                            (isSelected ? selectionHasLocalMusic : ownTrack);
                         final rowFavorited = isSelected
                             ? allSelectedFavorited
                             : isFavorited;
@@ -8774,6 +8806,7 @@ class MainAppScreenState extends State<MainAppScreen>
                                       ),
                                     ),
                                   if (editDetails != null ||
+                                      canAnalyzeLoudness ||
                                       (ownTrack && !localOnly) ||
                                       playingTrack != null ||
                                       (playlistId == null &&
@@ -8786,6 +8819,11 @@ class MainAppScreenState extends State<MainAppScreen>
                                             : 'track_play_next_$trackId',
                                       ),
                                       onEditDetails: editDetails,
+                                      onAnalyzeLoudness: canAnalyzeLoudness
+                                          ? () => _showLoudnessAnalysis(
+                                              actionTracks,
+                                            )
+                                          : null,
                                       onPlayNext: playingTrack == null
                                           ? null
                                           : () => playTracksNext(actionTracks),

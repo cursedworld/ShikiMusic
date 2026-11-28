@@ -10,6 +10,7 @@ dependencies:
   archive: ^4.7.1
   sqlite3: ^3.5.2
   crypto: ^3.0.8
+  ffi: ^2.2.0
   flutter:
     sdk: flutter
   flutter_localizations:

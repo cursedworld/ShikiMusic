@@ -165,7 +165,7 @@ rather than the EXE alone.
 
 ### Android
 
-Set up the Android SDK and check it with `flutter doctor -v`.
+Set up the Android SDK, install the NDK and CMake 3.22.1 from SDK Manager, and check the setup with `flutter doctor -v`.
 
 ```bash
 flutter build apk --release
