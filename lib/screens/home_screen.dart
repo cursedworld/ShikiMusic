@@ -2929,7 +2929,7 @@ class MainAppScreenState extends State<MainAppScreen>
           }
         }
         for (final track in _playbackOrder.retainedTracks) {
-          _trackDetails?.bind(track);
+          _trackDetails?.attach(track);
         }
         if (_playbackOrder.current == null) return;
         isShuffledNotifier.value = isShuffled;
@@ -3654,7 +3654,7 @@ class MainAppScreenState extends State<MainAppScreen>
         ? serverTracks
         : [...serverTracks, ..._ownTracks.values];
     for (final track in tracks) {
-      _trackDetails?.bind(track);
+      _trackDetails?.attach(track);
     }
     _matchedLocalServerIds = {
       for (final track in _ownTracks.values)
@@ -5606,7 +5606,7 @@ class MainAppScreenState extends State<MainAppScreen>
   void playTracksNext(List<dynamic> tracks) {
     if (!mounted || _stateDisposing) return;
     for (final track in tracks) {
-      _trackDetails?.bind(track);
+      _trackDetails?.attach(track);
     }
     final added = _playbackOrder.insertNext(
       tracks,
@@ -5854,7 +5854,7 @@ class MainAppScreenState extends State<MainAppScreen>
     if (isPremium) playCount++;
 
     for (final track in targetQueue) {
-      _trackDetails?.bind(track);
+      _trackDetails?.attach(track);
     }
     setState(() {
       _playbackOrder.reset(targetQueue, index);

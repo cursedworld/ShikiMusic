@@ -99,8 +99,16 @@ Future<StorageUsage> readStorageUsage(
   var hasReclaimable = false;
 
   Future<void> count(Directory source, {required bool legacy}) async {
-    await for (final file in _regularFiles(source)) {
-      final name = file.uri.pathSegments.last;
+    await for (final file in source.list(followLinks: false)) {
+      if (file is! File) continue;
+      // A listed child already has a native path; no URI encoding is needed.
+      final path = file.path;
+      var separator = path.lastIndexOf(Platform.pathSeparator);
+      if (Platform.isWindows) {
+        final slash = path.lastIndexOf('/');
+        if (slash > separator) separator = slash;
+      }
+      final name = path.substring(separator + 1);
       final local = localAssetDigest(name) != null;
       final isAudio =
           (local && name.endsWith('.mp3')) ||

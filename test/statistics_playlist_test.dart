@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiki/listening_statistics.dart';
 import 'package:shiki/statistics_playlist.dart';
@@ -5,7 +7,52 @@ import 'package:shiki/statistics_playlist.dart';
 StatisticsRank _rank(String key) =>
     StatisticsRank('Same title', '', 60000, 1, key: key);
 
+class _CountedTrack extends MapView<String, Object?> {
+  _CountedTrack(super.map);
+
+  int sourceReads = 0;
+
+  @override
+  Object? operator [](Object? key) {
+    if (key == 'source_id') sourceReads++;
+    return super[key];
+  }
+}
+
 void main() {
+  test('does not read source aliases for an ID-only ranking', () {
+    final track = _CountedTrack({'id': 42, 'source_id': 'youtube:fixture'});
+    final result = resolveStatisticsPlaylist(
+      [_rank('track:42'), _rank('track:042')],
+      [track],
+    );
+    expect(result.trackIds, [42]);
+    expect(result.missing, 1);
+    expect(track.sourceReads, 0);
+  });
+
+  test('only the last row of an ID contributes source and local aliases', () {
+    final firstLocal = 'local:${'a' * 64}';
+    final secondLocal = 'local:${'b' * 64}';
+    final result = resolveStatisticsPlaylist(
+      [
+        _rank('source:youtube:old'),
+        _rank(firstLocal),
+        _rank('source:youtube:new'),
+        _rank(secondLocal),
+      ],
+      [
+        {'id': 1, 'source_id': 'youtube:old'},
+        {'id': -7, 'local_key': firstLocal},
+        {'id': 1, 'source_id': 'youtube:new'},
+        {'id': -7, 'local_key': secondLocal},
+      ],
+    );
+
+    expect(result.trackIds, [1, -7]);
+    expect(result.missing, 2);
+  });
+
   test('resolves catalog, local MP3 and legacy keys in ranking order', () {
     final ownKey = 'local:${'a' * 64}';
     final library = [

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,6 +27,18 @@ Map<String, Object?> _catalogTrack({
 
 const _override = (title: 'My title', artist: 'My artist', album: 'My album');
 
+class _CountedTrack extends MapView<String, Object?> {
+  _CountedTrack(super.map);
+
+  int identityReads = 0;
+
+  @override
+  Object? operator [](Object? key) {
+    if (key == 'audio_file') identityReads++;
+    return super[key];
+  }
+}
+
 void main() {
   late Directory profile;
   late TrackDetailsStore store;
@@ -35,6 +48,48 @@ void main() {
     await store.load();
   });
   tearDown(() => profile.delete(recursive: true));
+
+  test('lazy attachment defers file identity until an edit needs it', () async {
+    final row = _CountedTrack(_catalogTrack());
+    final hidden = _CountedTrack(_catalogTrack(source: 'youtube:other'));
+    store.attach(row);
+    store.attach(hidden);
+    expect(trackDisplayTitle(row), 'Catalog title');
+    expect(row.identityReads, 0);
+
+    final key = store.bind(_catalogTrack())!;
+    await store.save(key, _override);
+    expect(trackDisplayTitle(row), 'My title');
+    expect(row.identityReads, 1);
+    expect(hidden.identityReads, 0);
+
+    store.attach(row);
+    expect(store.bind(row), key);
+    expect(row.identityReads, 1);
+    await store.save(key, null);
+    expect(trackDisplayTitle(row), 'Catalog title');
+  });
+
+  test(
+    'lazy attachment cannot carry corrections across server scopes',
+    () async {
+      final row = _CountedTrack(_catalogTrack());
+      final key = store.bind(_catalogTrack())!;
+      await store.save(key, _override);
+      store.attach(row);
+      expect(trackDisplayTitle(row), 'My title');
+
+      final other = TrackDetailsStore(
+        profile,
+        server: Uri.parse('https://other.example.test'),
+      );
+      await other.load();
+      // A relative media path is valid on both servers, but the edit is scoped.
+      other.attach(row);
+      expect(trackDisplayTitle(row), 'Catalog title');
+      expect(other.bind(row), isNot(key));
+    },
+  );
 
   test(
     'local MP3 edit survives reprojection and a restart without changing tags',

@@ -10,11 +10,13 @@ import 'server_config.dart';
 
 typedef TrackDetails = ({String title, String artist, String album});
 typedef TrackDetailsPatch = ({String? title, String? artist, String? album});
+typedef _BoundTrack = ({TrackDetailsStore owner, String? key});
 
 const trackDetailsMaxLength = 512;
 final _keyPattern = RegExp(r'^[a-f0-9]{64}$');
 final _controls = RegExp(r'[\x00-\x1f\x7f]');
-final _bindings = Expando<({TrackDetailsStore owner, String? key})>();
+// An attached track uses the shared owner as its marker until it needs a key.
+final _bindings = Expando<Object>();
 
 bool _validText(String value, {bool required = false}) =>
     value.length <= trackDetailsMaxLength &&
@@ -28,7 +30,11 @@ bool validTrackDetails(TrackDetails value) =>
 
 TrackDetailsPatch? trackDetailsPatch(dynamic track) {
   final binding = track is Map ? _bindings[track] : null;
-  return binding == null ? null : binding.owner._edits[binding.key];
+  if (binding is _BoundTrack) return binding.owner._edits[binding.key];
+  if (binding is TrackDetailsStore && binding._edits.isNotEmpty) {
+    return binding._edits[binding.bind(track)];
+  }
+  return null;
 }
 
 String trackDisplayTitle(dynamic track, {String fallback = ''}) =>
@@ -118,10 +124,23 @@ class TrackDetailsStore {
 
   Future<void> load() => _loading ??= _read();
 
+  /// Registers catalog and queue rows without hashing unused identities.
+  void attach(dynamic track) {
+    if (track is! Map) return;
+    final binding = _bindings[track];
+    if (identical(binding, this) ||
+        (binding is _BoundTrack && identical(binding.owner, this))) {
+      return;
+    }
+    _bindings[track] = this;
+  }
+
   String? bind(dynamic track) {
     if (track is! Map) return null;
     final binding = _bindings[track];
-    if (binding != null && identical(binding.owner, this)) return binding.key;
+    if (binding is _BoundTrack && identical(binding.owner, this)) {
+      return binding.key;
+    }
     final key = _identity(track);
     _bindings[track] = (owner: this, key: key);
     return key;

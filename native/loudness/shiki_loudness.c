@@ -11,7 +11,13 @@
 #define DR_MP3_FLOAT_OUTPUT
 #include "vendor/dr_mp3.h"
 
-enum { chunk_frames = 8192, max_seconds = 7200, max_blocks = 10 * max_seconds };
+enum {
+  chunk_frames = 8192,
+  max_seconds = 7200,
+  max_blocks = 10 * max_seconds,
+  blocks_per_chunk = 1024,
+  max_chunks = (max_blocks + blocks_per_chunk - 1) / blocks_per_chunk
+};
 
 typedef struct {
   double b0, b1, b2, a1, a2;
@@ -27,7 +33,7 @@ typedef struct {
   FilterState shelf_state[2], highpass_state[2];
   uint32_t frames, next_hop, hops, count;
   double parts[4], energy;
-  float blocks[max_blocks];
+  float *blocks[max_chunks];
   float pcm[chunk_frames * 2];
   double lufs;
 } Scan;
@@ -62,6 +68,13 @@ static inline double filter(const Biquad *c, FilterState *s, double in) {
   return out;
 }
 
+static inline double weighted_energy(Scan *s, unsigned int channel,
+                                     float sample) {
+  const double a = filter(&s->shelf, &s->shelf_state[channel], sample);
+  const double b = filter(&s->highpass, &s->highpass_state[channel], a);
+  return b * b;
+}
+
 void *shiki_loudness_open(const shiki_path_char *path) {
   if (!path) return NULL;
   Scan *s = (Scan *)calloc(1, sizeof(*s));
@@ -91,12 +104,30 @@ static double gated_mean(const Scan *s, double threshold) {
   double sum = 0.0;
   uint32_t count = 0;
   for (uint32_t i = 0; i < s->count; ++i) {
-    if (s->blocks[i] > threshold) {
-      sum += s->blocks[i];
+    const float energy = s->blocks[i / blocks_per_chunk][i % blocks_per_chunk];
+    if (energy > threshold) {
+      sum += energy;
       ++count;
     }
   }
   return count ? sum / count : 0.0;
+}
+
+/* Reserve blocks on demand and avoid copying the accumulated energies when
+ * the track crosses a chunk boundary. Both gating passes keep the same order. */
+static int append_block(Scan *s, float energy) {
+  if (s->count == max_blocks) return 0;
+  const uint32_t chunk = s->count / blocks_per_chunk;
+  const uint32_t offset = s->count % blocks_per_chunk;
+  if (offset == 0) {
+    const uint32_t left = max_blocks - s->count;
+    const uint32_t size = left < blocks_per_chunk ? left : blocks_per_chunk;
+    s->blocks[chunk] = (float *)malloc(size * sizeof(float));
+    if (!s->blocks[chunk]) return 0;
+  }
+  s->blocks[chunk][offset] = energy;
+  ++s->count;
+  return 1;
 }
 
 int shiki_loudness_step(void *handle) {
@@ -115,19 +146,16 @@ int shiki_loudness_step(void *handle) {
   }
   const uint32_t channels = s->mp3.channels;
   for (uint32_t i = 0; i < n; ++i) {
-    for (uint32_t ch = 0; ch < channels; ++ch) {
-      const double a = filter(&s->shelf, &s->shelf_state[ch],
-                              s->pcm[i * channels + ch]);
-      const double b = filter(&s->highpass, &s->highpass_state[ch], a);
-      s->energy += b * b;
-    }
+    s->energy += weighted_energy(s, 0, s->pcm[i * channels]);
+    if (channels == 2)
+      s->energy += weighted_energy(s, 1, s->pcm[i * channels + 1]);
     if (++s->frames == s->next_hop) {
       if (!isfinite(s->energy)) return -1;
       s->parts[s->hops++ % 4] = s->energy;
       s->energy = 0;
       if (s->hops >= 4) {
         const double sum = s->parts[0] + s->parts[1] + s->parts[2] + s->parts[3];
-        s->blocks[s->count++] = (float)(sum / (rate * 0.4));
+        if (!append_block(s, (float)(sum / (rate * 0.4)))) return -1;
       }
       s->next_hop = ((s->hops + 1) * rate + 5) / 10;
     }
@@ -145,6 +173,9 @@ void shiki_loudness_close(void *handle) {
   Scan *s = (Scan *)handle;
   if (s) {
     drmp3_uninit(&s->mp3);
+    for (uint32_t i = 0; i < s->count; i += blocks_per_chunk) {
+      free(s->blocks[i / blocks_per_chunk]);
+    }
     free(s);
   }
 }

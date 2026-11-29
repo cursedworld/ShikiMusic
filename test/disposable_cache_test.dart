@@ -30,6 +30,7 @@ void main() {
   });
 
   test('counts finished media and previews only eligible artwork', () async {
+    final profile = await Directory('${directory.path}/Музыка # 100%').create();
     final digest = List.filled(64, 'a').join();
     final now = DateTime(2026, 10, 4, 12);
     final entries = {
@@ -42,7 +43,7 @@ void main() {
       'clip_preview_$digest.mp4': 12,
       'clip_preview_$digest.mp4.sha256': 64,
       'cover_1.jpg': 3,
-      'cover_2_v2.webp': 4,
+      'CoVeR_2_превью # 10%.WeBp': 4,
       'artist_7.jpg': 5,
       'artist_8.png': 6,
       'local_cover_$digest.jpg': 7,
@@ -54,17 +55,18 @@ void main() {
       'custom_bg_1.mp4': 300,
       'playlist_bg_${List.filled(32, 'b').join()}.jpg': 400,
       'listening_statistics.sqlite': 500,
+      'cover%5f3.jpg': 501,
     };
     for (final entry in entries.entries) {
       await File(
-        '${directory.path}/${entry.key}',
+        '${profile.path}/${entry.key}',
       ).writeAsBytes(List.filled(entry.value, 1));
     }
     await File(
-      '${directory.path}/cover_1.jpg.tmp.1.2.3',
+      '${profile.path}/cover_1.jpg.tmp.1.2.3',
     ).setLastModified(now.subtract(const Duration(days: 2)));
-    await File('${directory.path}/cover_2.jpg.tmp.1.2.3').setLastModified(now);
-    final legacy = await Directory('${directory.path}/local_music').create();
+    await File('${profile.path}/cover_2.jpg.tmp.1.2.3').setLastModified(now);
+    final legacy = await Directory('${profile.path}/local_music').create();
     final legacyDigest = List.filled(64, 'c').join();
     await File(
       '${legacy.path}/local_audio_$legacyDigest.mp3',
@@ -72,11 +74,11 @@ void main() {
     await File(
       '${legacy.path}/local_cover_$legacyDigest.jpg',
     ).writeAsBytes(List.filled(12, 1));
-    final elsewhere = await Directory('${directory.path}/unmanaged').create();
+    final elsewhere = await Directory('${profile.path}/unmanaged').create();
     await File('${elsewhere.path}/track_999.mp3').writeAsString('unmanaged');
 
     final usage = await readStorageUsage(
-      directory,
+      profile,
       protectedTrackIds: {1},
       protectedArtistIds: {7},
       ownedFullClipKeys: {'video_1', 'video_2', 'local_video_$digest'},
@@ -90,7 +92,10 @@ void main() {
     expect(usage.artworkBytes, 65);
     expect(usage.reclaimableBytes, 19);
     expect(usage.hasReclaimableArtwork, isTrue);
-    expect(await File('${directory.path}/cover_2_v2.webp').exists(), isTrue);
+    expect(
+      await File('${profile.path}/CoVeR_2_превью # 10%.WeBp').exists(),
+      isTrue,
+    );
   });
 
   test('reports an empty profile and fails to read an invalid root', () async {
