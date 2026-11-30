@@ -18,7 +18,7 @@ enum LyricTimingProposalResult {
   failed,
 }
 
-/// Used only in the editor; no background probing, uploads or retry queue.
+/// Sends explicit editor requests and already-persisted outbox entries.
 class LyricTimingProposalClient {
   LyricTimingProposalClient({
     http.Client? client,
@@ -68,12 +68,29 @@ class LyricTimingProposalClient {
     });
   }
 
+  Future<LyricTimingProposalResult> submitQueued(
+    int trackId,
+    String endpoint,
+    Map<String, Object> body,
+    Future<void> abort,
+  ) {
+    if (!const {
+      'lyric-timing-proposals',
+      'lyric-text-proposals',
+      'track-details-proposals',
+    }.contains(endpoint)) {
+      return Future.value(LyricTimingProposalResult.failed);
+    }
+    return _submit('api/tracks/$trackId/$endpoint/', body, abort: abort);
+  }
+
   Future<LyricTimingProposalResult> _submit(
     String path,
-    Map<String, Object> body,
-  ) async {
+    Map<String, Object> body, {
+    Future<void>? abort,
+  }) async {
     try {
-      final response = await _request('POST', path, body: body);
+      final response = await _request('POST', path, body: body, abort: abort);
       return switch (response.statusCode) {
         HttpStatus.ok || HttpStatus.created => switch (jsonDecode(
           response.body,
@@ -86,7 +103,7 @@ class LyricTimingProposalClient {
         HttpStatus.conflict => LyricTimingProposalResult.versionConflict,
         HttpStatus.tooManyRequests => LyricTimingProposalResult.rateLimited,
         HttpStatus.notFound ||
-        HttpStatus.serviceUnavailable => LyricTimingProposalResult.unavailable,
+        >= 500 && < 600 => LyricTimingProposalResult.unavailable,
         _ => LyricTimingProposalResult.failed,
       };
     } on FormatException {
@@ -100,12 +117,15 @@ class LyricTimingProposalClient {
     String method,
     String path, {
     Map<String, Object>? body,
+    Future<void>? abort,
   }) async {
     final cancel = Completer<void>();
     final request = http.AbortableRequest(
       method,
       buildServerUriForBase(_serverBase, path),
-      abortTrigger: cancel.future,
+      abortTrigger: abort == null
+          ? cancel.future
+          : Future.any([cancel.future, abort]),
     )..followRedirects = false;
     request.headers['Accept'] = 'application/json';
     if (body != null) {

@@ -10,6 +10,7 @@ import '../lyric_timing.dart';
 import '../lyric_timing_proposals.dart';
 import '../lyrics_text_size.dart';
 import '../player_shortcuts.dart';
+import '../edit_proposal_outbox.dart';
 import '../track_details.dart';
 import '../widgets/lyric_line_edit_dialog.dart';
 import '../widgets/lyric_timing_controls.dart';
@@ -23,11 +24,13 @@ class PresentationOverlay extends StatefulWidget {
     required this.onSeekRequested,
     this.timing,
     this.proposals,
+    this.editOutbox,
   });
 
   final ValueChanged<Duration> onSeekRequested;
   final ValueListenable<LyricTimingSession?>? timing;
   final LyricTimingProposalClient? proposals;
+  final EditProposalOutbox? editOutbox;
 
   @override
   State<PresentationOverlay> createState() => _PresentationOverlayState();
@@ -104,7 +107,7 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
         _resetProposalState();
       });
       final proposals = widget.proposals;
-      if (timing.isServerTrack && proposals != null) {
+      if (timing.isServerTrack && proposals != null && !_autoShare(timing)) {
         final revision = _editorRevision;
         unawaited(() async {
           final supported = await proposals.supportsProposals();
@@ -115,6 +118,9 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
       }
     }
   }
+
+  bool _autoShare(LyricTimingSession session) =>
+      session.isServerTrack && widget.editOutbox?.enabled == true;
 
   void _resetProposalState() {
     _editorRevision++;
@@ -159,6 +165,7 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
               initial: text,
               active: identical(current, session),
               proposals: widget.proposals,
+              editOutbox: widget.editOutbox,
             ),
           ),
         ),
@@ -188,7 +195,7 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
     _editing?.preview(advanceMilliseconds);
   }
 
-  Future<void> _saveTiming() async {
+  Future<void> _saveTiming({bool share = true}) async {
     final editing = _editing;
     if (_saving || editing == null) return;
     setState(() {
@@ -196,11 +203,31 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
       _saveFailed = false;
     });
     var failed = false;
+    var changed = false;
     try {
-      await editing.savePreview();
+      changed = await editing.savePreview();
     } catch (error) {
       failed = true;
       debugPrint('Could not save lyric timing: ${error.runtimeType}');
+    }
+    final outbox = widget.editOutbox;
+    if (changed &&
+        editing.isCurrent &&
+        outbox != null &&
+        editing.isServerTrack) {
+      try {
+        await outbox.recordTiming(
+          editing.trackId,
+          editing.savedCorrection,
+          share: share && _autoShare(editing),
+        );
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text(tr('edit_proposals_local_only'))),
+          );
+        }
+      }
     }
     if (!mounted || !identical(_editing, editing)) {
       if (failed) editing.cancelPreview();
@@ -410,11 +437,15 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
                                 onAdjust: _adjustTiming,
                                 onCancel: _cancelTiming,
                                 onSave: _saveTiming,
+                                onSaveLocal: _autoShare(editing)
+                                    ? () => _saveTiming(share: false)
+                                    : null,
                                 onEditLine:
                                     editing.canEditText && sourceLine != null
                                     ? () => _editLine(editing, sourceLine)
                                     : null,
-                                onPropose: _supportsProposals
+                                onPropose:
+                                    _supportsProposals && !_autoShare(editing)
                                     ? _proposeTiming
                                     : null,
                                 proposing: _proposing,

@@ -17,7 +17,6 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_media_session/flutter_media_session.dart' as fms;
 import 'package:video_player/video_player.dart';
-import 'package:crypto/crypto.dart';
 
 import '../app_paths.dart';
 import '../android_playback_focus.dart';
@@ -33,6 +32,7 @@ import '../discord_presence.dart';
 import '../discord_status.dart';
 import '../download_batch.dart';
 import '../downloaded_only.dart';
+import '../edit_proposal_outbox.dart';
 import '../full_clip_cache.dart';
 import '../globals.dart';
 import '../localization.dart';
@@ -529,6 +529,7 @@ class MainAppScreenState extends State<MainAppScreen>
   List<dynamic>? _serverTrackCache;
   List<dynamic> get _serverTracks => _serverTrackCache ?? cachedTracks;
   TrackDetailsStore? _trackDetails;
+  EditProposalOutbox? _editOutbox;
   late final _loudness = LocalLoudnessStore(Directory(localPath));
   List<LocalMusicEntry> _ownEntries = const [];
   Map<int, Map<String, Object?>> _ownTracks = const {};
@@ -771,7 +772,9 @@ class MainAppScreenState extends State<MainAppScreen>
     // Initialize Media3 session for notification/lock screen
     _initMediaSession();
 
-    HardwareKeyboard.instance.addHandler(_handleGlobalKeys);
+    // A hardware listener can't stop Flutter from also activating a focused row.
+    // https://api.flutter.dev/flutter/widgets/FocusManager/addEarlyKeyEventHandler.html
+    FocusManager.instance.addEarlyKeyEventHandler(_handleGlobalKeys);
 
     if (isAudioServiceActive) {
       audioHandler.onNext = nextTrack;
@@ -873,6 +876,7 @@ class MainAppScreenState extends State<MainAppScreen>
     _lyricsRevision += 1;
     _lyricTiming.dispose();
     _playNextChanges.dispose();
+    _editOutbox?.dispose();
     _lyricTimingProposals?.close();
     _videoOperation?.cancel();
     _videoOperation = null;
@@ -914,7 +918,7 @@ class MainAppScreenState extends State<MainAppScreen>
     unawaited(_audioDurationSubscription?.cancel());
     unawaited(_audioPositionSubscription?.cancel());
     unawaited(_audioCompleteSubscription?.cancel());
-    HardwareKeyboard.instance.removeHandler(_handleGlobalKeys);
+    FocusManager.instance.removeEarlyKeyEventHandler(_handleGlobalKeys);
     searchInput.dispose();
     _lyricsSearchTimer?.cancel();
     lyricsSearchIndex.dispose();
@@ -2062,6 +2066,7 @@ class MainAppScreenState extends State<MainAppScreen>
     catalogSyncStatus.reset();
     _trackUpdates?.setNetworkPaused(paused);
     if (paused) {
+      _editOutbox?.pauseTransmission();
       _artistPhotoQueue.clear();
       _videoOperation?.cancel();
     }
@@ -2164,13 +2169,13 @@ class MainAppScreenState extends State<MainAppScreen>
     return tr('track_many');
   }
 
-  bool _handleGlobalKeys(KeyEvent event) {
+  KeyEventResult _handleGlobalKeys(KeyEvent event) {
     if (trackSelection.isNotEmpty &&
         event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         ModalRoute.of(context)?.isCurrent == true) {
       clearTrackSelection();
-      return true;
+      return KeyEventResult.handled;
     }
     return handlePlaybackSpace(event, onToggle: pauseTrack);
   }
@@ -2798,7 +2803,7 @@ class MainAppScreenState extends State<MainAppScreen>
         tracks: () => _serverTracks,
         client: _serverClient,
         onCatalogChanged: _refreshLiveCatalog,
-        onCheckSucceeded: catalogSyncStatus.succeeded,
+        onCheckSucceeded: _catalogConnectionSucceeded,
         onCheckFailed: catalogSyncStatus.failed,
         includeVideo: supportsVideoClips,
         isFullClipEvicted: (id) => fullClips.isSuppressed('video_$id'),
@@ -2838,6 +2843,24 @@ class MainAppScreenState extends State<MainAppScreen>
       await trackDetails.load();
     } catch (error) {
       debugPrint('Track details read failed: ${error.runtimeType}');
+    }
+    if (_stateDisposing) return;
+    final outbox = EditProposalOutbox(
+      appDir,
+      serverBase: configuredServerBaseUrl,
+      canSend: () => !_stateDisposing && !downloadedOnly.value,
+      deliver: (id, endpoint, body, abort) {
+        if (_stateDisposing || downloadedOnly.value) {
+          return Future.value(LyricTimingProposalResult.unavailable);
+        }
+        return _proposalClient.submitQueued(id, endpoint, body, abort);
+      },
+    );
+    _editOutbox = outbox;
+    try {
+      await outbox.load();
+    } catch (error) {
+      debugPrint('Edit outbox read failed: ${error.runtimeType}');
     }
     if (_stateDisposing) return;
     await _loadOfflineTrackCache();
@@ -3729,6 +3752,8 @@ class MainAppScreenState extends State<MainAppScreen>
       'lyrics',
       'content_versions',
       'local_match_id',
+      'details_revision',
+      'artist_credit',
     ]) {
       track[key] = fresh[key];
     }
@@ -3988,6 +4013,12 @@ class MainAppScreenState extends State<MainAppScreen>
     }
   }
 
+  void _catalogConnectionSucceeded() {
+    catalogSyncStatus.succeeded();
+    final outbox = _editOutbox;
+    if (outbox != null && outbox.pendingCount != 0) unawaited(outbox.flush());
+  }
+
   Future<void> syncDatabase({
     bool reportFailure = false,
     bool refreshArtists = true,
@@ -4014,7 +4045,7 @@ class MainAppScreenState extends State<MainAppScreen>
       );
       if (!_isCurrentDatabaseSync(revision)) return;
       _applyTracks(List<dynamic>.from(decoded));
-      catalogSyncStatus.succeeded();
+      _catalogConnectionSucceeded();
       try {
         await _persistOfflineTracks();
       } catch (error) {
@@ -4630,35 +4661,51 @@ class MainAppScreenState extends State<MainAppScreen>
   ) async {
     if (!mounted || _stateDisposing) return;
     final shown = displayTrackDetails(track);
+    final outbox = _editOutbox;
+    final target = isLocalMusic(track) ? track['local_match_id'] : track['id'];
+    final version = track['details_revision'];
+
+    Future<void> save(TrackDetails? edited, {required bool share}) async {
+      final original = cachedTracks.whereType<Map>().where(
+        (item) => item['id'] == track['id'] && store.bind(item) == key,
+      ).firstOrNull ?? track;
+      final base = originalTrackDetails(original);
+      final patch = edited == null ? null : resolveTrackDetailsEdit(
+        shown: shown, edited: edited, original: base,
+        previous: trackDetailsPatch(original),
+      );
+      await store.save(key, patch);
+      if (!mounted || _stateDisposing) return;
+      setState(() {});
+      _notifyArtistLibraryChanged();
+      _notifyPlayNext();
+      if (outbox == null || target is! int || target <= 0) return;
+      try {
+        final queued = await outbox.recordDetails(
+          target, version is String ? version : null,
+          edited == null ? null : {
+            if (edited.title != shown.title.trim()) 'title': patch?.title,
+            if (edited.artist != shown.artist.trim()) 'artist': patch?.artist,
+            if (edited.album != shown.album.trim()) 'album': patch?.album,
+          },
+          share: share,
+        );
+        if (share && !queued && mounted) _localMusicNotice(tr('edit_proposals_local_only'));
+      } catch (_) {
+        if (mounted) _localMusicNotice(tr('edit_proposals_local_only'));
+      }
+    }
+
     await showDialog<void>(
       context: context,
       builder: (_) => TrackDetailsDialog(
         initial: shown,
         hasEdits: trackDetailsPatch(track) != null,
-        onSave: (edited) async {
-          final original =
-              cachedTracks
-                  .whereType<Map>()
-                  .where(
-                    (item) =>
-                        item['id'] == track['id'] && store.bind(item) == key,
-                  )
-                  .firstOrNull ??
-              track;
-          final patch = edited == null
-              ? null
-              : resolveTrackDetailsEdit(
-                  shown: shown,
-                  edited: edited,
-                  original: originalTrackDetails(original),
-                  previous: trackDetailsPatch(original),
-                );
-          await store.save(key, patch);
-          if (!mounted || _stateDisposing) return;
-          setState(() {});
-          _notifyArtistLibraryChanged();
-          _notifyPlayNext();
-        },
+        onSave: (edit) => save(edit, share: false),
+        onSaveShared: outbox?.enabled == true && target is int && target > 0 &&
+                version is String
+            ? (edit) => save(edit, share: true)
+            : null,
       ),
     );
   }
@@ -6439,7 +6486,6 @@ class MainAppScreenState extends State<MainAppScreen>
     final trackId = trackObj['id'] as int;
     final recordingDuration =
         int.tryParse(trackObj['duration']?.toString() ?? '') ?? 0;
-    // Capture before LRCLib/network awaits; the catalog map may change meanwhile.
     final originalLyrics = trackObj['lyrics']?.toString() ?? '';
     if (isLocalMusic(trackObj)) {
       _commitLyrics(
@@ -6450,10 +6496,6 @@ class MainAppScreenState extends State<MainAppScreen>
       );
       return;
     }
-    final expectedLyricsVersion = sha256
-        .convert(utf8.encode(originalLyrics))
-        .toString();
-
     final localLrc =
         _trackUpdates?.lyricsFile(trackId) ??
         File('$localPath/track_$trackId.lrc');
@@ -6533,9 +6575,6 @@ class MainAppScreenState extends State<MainAppScreen>
             plainText: contents,
           );
           unawaited(_writeLyricsFile(localLrc, contents, trackId));
-          unawaited(
-            _saveLyricsToServer(trackId, contents, expectedLyricsVersion),
-          );
           return;
         }
       }
@@ -6647,53 +6686,6 @@ class MainAppScreenState extends State<MainAppScreen>
     }
   }
 
-  Future<void> _saveLyricsToServer(
-    int trackId,
-    String lyricsText,
-    String expectedLyricsVersion,
-  ) async {
-    if (trackId <= 0 || downloadedOnly.value) return;
-    final revision = downloadedOnly.revision;
-    try {
-      final url = configuredServerUri('/api/tracks/$trackId/update_lyrics/');
-      final res = await _serverClient
-          .post(
-            url,
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({
-              'lyrics': lyricsText,
-              'expected_lyrics_version': expectedLyricsVersion,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-      if (!_catalogRequestCurrent(revision)) return;
-      if (res.statusCode == 200) {
-        debugPrint('Lyrics updated on server for track $trackId');
-
-        // Update local cachedTracks in memory
-        for (var track in cachedTracks) {
-          if (track['id'] == trackId) {
-            track['lyrics'] = lyricsText;
-            break;
-          }
-        }
-        // Also update offline_tracks.json
-        await _persistOfflineTracks();
-        if (!_catalogRequestCurrent(revision)) return;
-        await _trackUpdates?.acknowledgeLocalLyrics(trackId, lyricsText);
-      } else if (res.statusCode == HttpStatus.conflict) {
-        // A manual edit wins. Keep its server content and let normal polling offer it.
-        unawaited(_trackUpdates?.checkNow());
-      } else {
-        debugPrint('Failed to update lyrics on server: ${res.body}');
-      }
-    } catch (e) {
-      if (_catalogRequestCurrent(revision)) {
-        debugPrint('Error updating lyrics on server: $e');
-      }
-    }
-  }
-
   // ═══════════════════════════════════════════════════════════════════════════
   //  Discord RPC
   // ═══════════════════════════════════════════════════════════════════════════
@@ -6793,13 +6785,14 @@ class MainAppScreenState extends State<MainAppScreen>
     );
   }
 
+  LyricTimingProposalClient get _proposalClient =>
+      _lyricTimingProposals ??= LyricTimingProposalClient(client: _serverClient);
+
   void showLyricsScreen() {
     if (playingQueue.isEmpty) return;
     final proposals = downloadedOnly.value
         ? null
-        : _lyricTimingProposals ??= LyricTimingProposalClient(
-            client: _serverClient,
-          );
+        : _proposalClient;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -6807,6 +6800,7 @@ class MainAppScreenState extends State<MainAppScreen>
           onSeekRequested: seekTo,
           timing: _lyricTiming,
           proposals: proposals,
+          editOutbox: _editOutbox,
         ),
       ),
     );
@@ -7716,6 +7710,7 @@ class MainAppScreenState extends State<MainAppScreen>
       SettingsRoute(
         builder: (context) => SettingsScreen(
           changeDownloadedOnly: _changeDownloadedOnly,
+          editOutbox: _editOutbox,
           storageBuilder: (_) => StorageScreen(
             loadUsage: loadStorageUsage,
             clearCache: clearAllCache,

@@ -9,10 +9,14 @@ class PlaybackShortcutScope extends InheritedWidget {
   bool updateShouldNotify(PlaybackShortcutScope oldWidget) => false;
 }
 
-/// Playback shortcuts must not steal text input or button activation.
-bool handlePlaybackSpace(KeyEvent event, {required VoidCallback onToggle}) {
-  if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.space) {
-    return false;
+/// Reserves Space for playback outside text fields and scoped controls.
+KeyEventResult handlePlaybackSpace(
+  KeyEvent event, {
+  required VoidCallback onToggle,
+}) {
+  if (event.logicalKey != LogicalKeyboardKey.space ||
+      (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+    return KeyEventResult.ignored;
   }
   final context = FocusManager.instance.primaryFocus?.context;
   if (context != null &&
@@ -21,8 +25,9 @@ bool handlePlaybackSpace(KeyEvent event, {required VoidCallback onToggle}) {
           context.getInheritedWidgetOfExactType<PlaybackShortcutScope>() !=
               null ||
           ModalRoute.of(context) is PopupRoute)) {
-    return false;
+    return KeyEventResult.ignored;
   }
-  onToggle();
-  return true;
+  // Holding Space must neither toggle playback again nor activate a row.
+  if (event is KeyDownEvent) onToggle();
+  return KeyEventResult.handled;
 }

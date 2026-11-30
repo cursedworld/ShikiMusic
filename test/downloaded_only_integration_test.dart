@@ -39,6 +39,7 @@ Map<String, dynamic> _track(int id, String title) => {
   'duration': 180,
   'audio_file': '/media/track_$id.mp3',
   'source_id': 'youtube:offline-fixture-$id',
+  'details_revision': 'a' * 64,
   'album': {
     'id': 1,
     'title': 'Album',
@@ -49,7 +50,7 @@ Map<String, dynamic> _track(int id, String title) => {
 
 void main() {
   testWidgets(
-    'local-only startup, track edits, lyrics search and playback do not contact Django',
+    'offline playback stays local; opted-in track edits send when Django returns',
     (tester) async {
       expect(hasAppDataDirectoryOverride, isFalse);
       final previousMode = downloadedOnly.value;
@@ -69,6 +70,7 @@ void main() {
         _track(3, 'Last download'),
       ];
       final catalogJson = jsonEncode(tracks);
+      final proposals = <Map>[];
       File(
         '${profile.path}/offline_tracks.json',
       ).writeAsStringSync(catalogJson);
@@ -211,9 +213,12 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final calls = <String>[];
-      Future<void> until(bool Function() done) async {
+      Future<void> until(
+        bool Function() done, {
+        Duration step = Duration.zero,
+      }) async {
         for (var i = 0; i < 200; i++) {
-          await tester.pump();
+          await tester.pump(step);
           if (done()) return;
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 8)),
@@ -244,7 +249,12 @@ void main() {
         await tester.pump();
         final save = find.byKey(const ValueKey('track_details_save'));
         await tester.runAsync(() async => tester.tap(save));
-        await until(() => rowTitle(id, title).evaluate().isNotEmpty);
+        await until(
+          () =>
+              rowTitle(id, title).evaluate().isNotEmpty &&
+              save.evaluate().isEmpty,
+          step: const Duration(milliseconds: 16),
+        );
         await tester.pumpAndSettle();
       }
 
@@ -298,6 +308,15 @@ void main() {
               isEmpty,
               reason: 'Do not reopen the saved server stream',
             );
+            await openSettings();
+            final sharing = find.byKey(
+              const ValueKey('edit_proposals_auto_switch'),
+            );
+            await tester.ensureVisible(sharing);
+            expect(tester.widget<SwitchListTile>(sharing).value, isFalse);
+            await tester.runAsync(() async => tester.tap(sharing));
+            await until(() => tester.widget<SwitchListTile>(sharing).value);
+            await goBack();
             await changeTitle(own.id, 'My local title');
             expect(rowTitle(own.id, 'My local title'), findsOneWidget);
 
@@ -373,6 +392,11 @@ void main() {
             expect(tester.widget<SwitchListTile>(switchFinder).value, isTrue);
             await toggle();
             await until(() => saved(false) && calls.contains('/api/tracks/'));
+            await until(() => proposals.isNotEmpty);
+            expect(proposals.single['changes'], {
+              'title': 'My downloaded title',
+            });
+            expect(proposals.single['base_version'], 'a' * 64);
             expect(downloadedOnly.value, isFalse);
             expect(
               calls.where((path) => path == '/api/tracks/catalog-revision/'),
@@ -562,6 +586,11 @@ void main() {
         () => MockClient((request) async {
           final path = request.url.path;
           calls.add(path);
+          if (path == '/api/tracks/1/track-details-proposals/') {
+            expect(request.method, 'POST');
+            proposals.add(jsonDecode(request.body) as Map);
+            return http.Response('{"status":"rejected"}', 200);
+          }
           return switch (path) {
             '/api/tracks/catalog-revision/' => http.Response(
               '{}',

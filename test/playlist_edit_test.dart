@@ -174,23 +174,23 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         var toggles = 0;
         String? saved;
+        KeyEventResult handle(KeyEvent event) =>
+            handlePlaybackSpace(event, onToggle: () => toggles++);
+        FocusManager.instance.addEarlyKeyEventHandler(handle);
+        addTearDown(
+          () => FocusManager.instance.removeEarlyKeyEventHandler(handle),
+        );
         await tester.pumpWidget(
           MaterialApp(
-            home: Focus(
-              onKeyEvent: (_, event) =>
-                  handlePlaybackSpace(event, onToggle: () => toggles++)
-                  ? KeyEventResult.handled
-                  : KeyEventResult.ignored,
-              child: Builder(
-                builder: (context) => Scaffold(
-                  body: TextButton(
-                    onPressed: () async => saved = await showDialog<String>(
-                      context: context,
-                      builder: (_) =>
-                          const PlaylistNameDialog(initialName: 'Old name'),
-                    ),
-                    child: const Text('Open'),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () async => saved = await showDialog<String>(
+                    context: context,
+                    builder: (_) =>
+                        const PlaylistNameDialog(initialName: 'Old name'),
                   ),
+                  child: const Text('Open'),
                 ),
               ),
             ),

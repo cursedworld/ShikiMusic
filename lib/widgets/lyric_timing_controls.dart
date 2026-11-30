@@ -27,6 +27,7 @@ class LyricTimingControls extends StatelessWidget {
     required this.onAdjust,
     required this.onCancel,
     required this.onSave,
+    this.onSaveLocal,
     this.onEditLine,
     this.onPropose,
     this.proposing = false,
@@ -39,6 +40,7 @@ class LyricTimingControls extends StatelessWidget {
   final ValueChanged<int> onAdjust;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final VoidCallback? onSaveLocal;
   final VoidCallback? onEditLine;
   final VoidCallback? onPropose;
   final bool proposing;
@@ -140,6 +142,14 @@ class LyricTimingControls extends StatelessWidget {
                   ),
                 ),
               ),
+            if (onSaveLocal != null && advanceMilliseconds != 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                child: Text(
+                  tr('edit_proposals_save_hint'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 4,
@@ -156,6 +166,12 @@ class LyricTimingControls extends StatelessWidget {
                   onPressed: saving ? null : onCancel,
                   child: Text(tr('cancel')),
                 ),
+                if (onSaveLocal != null && advanceMilliseconds != 0)
+                  TextButton(
+                    style: actionStyle,
+                    onPressed: saving ? null : onSaveLocal,
+                    child: Text(tr('edit_proposals_save_local')),
+                  ),
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,

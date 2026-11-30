@@ -9,12 +9,14 @@ class TrackDetailsDialog extends StatefulWidget {
     required this.initial,
     required this.hasEdits,
     required this.onSave,
+    this.onSaveShared,
   });
 
   final TrackDetails initial;
   final bool hasEdits;
   // Null resets the local edits instead of saving the fields.
   final Future<void> Function(TrackDetails?) onSave;
+  final Future<void> Function(TrackDetails)? onSaveShared;
 
   @override
   State<TrackDetailsDialog> createState() => _TrackDetailsDialogState();
@@ -44,14 +46,19 @@ class _TrackDetailsDialogState extends State<TrackDetailsDialog> {
     super.dispose();
   }
 
-  Future<void> _save(TrackDetails? details) async {
+  Future<void> _save(TrackDetails? details, {bool share = false}) async {
     if (_saving) return;
     setState(() {
       _saving = true;
       _saveFailed = false;
     });
     try {
-      await widget.onSave(details);
+      final send = share ? widget.onSaveShared : null;
+      if (send != null && details != null) {
+        await send(details);
+      } else {
+        await widget.onSave(details);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -90,7 +97,11 @@ class _TrackDetailsDialogState extends State<TrackDetailsDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              tr('track_details_local_hint'),
+              tr(
+                widget.onSaveShared == null
+                    ? 'track_details_local_hint'
+                    : 'edit_proposals_save_hint',
+              ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -136,9 +147,14 @@ class _TrackDetailsDialogState extends State<TrackDetailsDialog> {
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
           child: Text(tr('cancel')),
         ),
+        if (widget.onSaveShared != null)
+          TextButton(
+            onPressed: _canSave ? () => _save(_draft) : null,
+            child: Text(tr('edit_proposals_save_local')),
+          ),
         FilledButton(
           key: const ValueKey('track_details_save'),
-          onPressed: _canSave ? () => _save(_draft) : null,
+          onPressed: _canSave ? () => _save(_draft, share: true) : null,
           child: Text(tr('track_details_save')),
         ),
       ],

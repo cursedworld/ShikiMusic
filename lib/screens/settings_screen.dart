@@ -13,6 +13,7 @@ import '../background_photo.dart';
 import '../background_video.dart';
 import '../custom_background.dart';
 import '../downloaded_only.dart';
+import '../edit_proposal_outbox.dart';
 import '../globals.dart';
 import '../localization.dart';
 import '../listening_statistics.dart';
@@ -94,6 +95,7 @@ class SettingsScreen extends StatefulWidget {
   final Future<Directory> Function() dataDirectoryProvider;
   final Future<void> Function()? beforeLibraryExport;
   final Future<bool> Function(bool, BuildContext)? changeDownloadedOnly;
+  final EditProposalOutbox? editOutbox;
   const SettingsScreen({
     super.key,
     this.storageBuilder,
@@ -104,6 +106,7 @@ class SettingsScreen extends StatefulWidget {
     this.onCreateStatisticsPlaylist,
     this.beforeLibraryExport,
     this.changeDownloadedOnly,
+    this.editOutbox,
   });
 
   @override
@@ -131,6 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _settingsReady = false;
   bool _settingsLoadFailed = false;
   bool _changingDownloadedOnly = false;
+  bool _changingEditSharing = false;
 
   @override
   void initState() {
@@ -565,6 +569,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         value: _serverBaseUrl,
                         onTap: _settingsReady ? _editServer : null,
                       ),
+                      if (widget.editOutbox case final outbox?)
+                        _editSharing(outbox),
                       _toggle(
                         key: const ValueKey('downloaded_only_switch'),
                         title: tr('downloaded_only'),
@@ -595,6 +601,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  Widget _editSharing(EditProposalOutbox outbox) => ListenableBuilder(
+    listenable: outbox,
+    builder: (context, _) {
+      final sameServer = _serverBaseUrl == configuredServerBaseUrl;
+      final hint = !sameServer
+          ? tr('edit_proposals_restart')
+          : [
+              tr('edit_proposals_setting_hint'),
+              if (outbox.pendingCount > 0)
+                tr(
+                  'edit_proposals_waiting',
+                ).replaceFirst('{count}', '${outbox.pendingCount}'),
+              if (outbox.lastProblem != null) tr('edit_proposals_local_only'),
+            ].join('\n');
+      return _toggle(
+        key: const ValueKey('edit_proposals_auto_switch'),
+        title: tr('edit_proposals_auto'),
+        hint: hint,
+        value: sameServer && outbox.enabled,
+        onChanged: _settingsReady && sameServer && !_changingEditSharing
+            ? (enabled) => unawaited(_setEditSharing(outbox, enabled))
+            : null,
+      );
+    },
+  );
+
+  Future<void> _setEditSharing(EditProposalOutbox outbox, bool enabled) async {
+    setState(() => _changingEditSharing = true);
+    try {
+      await outbox.setEnabled(enabled);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('edit_proposals_setting_error'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _changingEditSharing = false);
+    }
   }
 
   Widget _section(String title) => Padding(

@@ -14,6 +14,7 @@ Future<void> _open(
   WidgetTester tester,
   Future<void> Function(TrackDetails?) onSave, {
   bool hasEdits = false,
+  Future<void> Function(TrackDetails)? onSaveShared,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -26,6 +27,7 @@ Future<void> _open(
                 initial: _original,
                 hasEdits: hasEdits,
                 onSave: onSave,
+                onSaveShared: onSaveShared,
               ),
             ),
             child: const Text('Open'),
@@ -91,6 +93,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved, [null]);
     expect(find.byType(TrackDetailsDialog), findsNothing);
+  });
+
+  testWidgets('the private action does not call the share callback', (
+    tester,
+  ) async {
+    final local = <TrackDetails?>[];
+    final shared = <TrackDetails>[];
+    await _open(
+      tester,
+      (value) async => local.add(value),
+      onSaveShared: (value) async => shared.add(value),
+    );
+    await tester.enterText(_title, 'Private title');
+    await tester.pump();
+    await tester.tap(find.text(tr('edit_proposals_save_local')));
+    await tester.pumpAndSettle();
+    expect(local.single?.title, 'Private title');
+    expect(shared, isEmpty);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_title, 'Shared title');
+    await tester.pump();
+    await tester.tap(_save);
+    await tester.pumpAndSettle();
+    expect(shared.single.title, 'Shared title');
   });
 
   testWidgets('a failed write keeps the edit available to retry', (

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../edit_proposal_outbox.dart';
 import '../localization.dart';
 import '../lrc_parser.dart';
 import '../lyric_timing.dart';
@@ -18,6 +19,7 @@ class LyricLineEditDialog extends StatefulWidget {
     required this.initial,
     required this.active,
     this.proposals,
+    this.editOutbox,
   });
 
   final LyricTimingSession session;
@@ -26,6 +28,7 @@ class LyricLineEditDialog extends StatefulWidget {
   final String initial;
   final bool active;
   final LyricTimingProposalClient? proposals;
+  final EditProposalOutbox? editOutbox;
 
   @override
   State<LyricLineEditDialog> createState() => _LyricLineEditDialogState();
@@ -38,12 +41,14 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
   bool _supported = false;
   bool _saveFailed = false;
   LyricTimingProposalResult? _result;
+  bool get _autoShare =>
+      widget.session.isServerTrack && widget.editOutbox?.enabled == true;
 
   @override
   void initState() {
     super.initState();
     final proposals = widget.proposals;
-    if (widget.session.isServerTrack && proposals != null) {
+    if (widget.session.isServerTrack && proposals != null && !_autoShare) {
       unawaited(() async {
         final supported = await proposals.supportsTextProposals();
         if (mounted && supported) setState(() => _supported = true);
@@ -62,9 +67,10 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
     _saveFailed = false;
   });
 
-  Future<void> _save({bool send = false}) async {
+  Future<void> _save({bool send = false, bool share = true}) async {
     final value = _text.text.trim();
     if (_busy || !widget.active || !validLyricLineText(value)) return;
+    final changed = value != widget.session.lineText(widget.sourceLine);
     setState(() {
       _busy = true;
       _saveFailed = false;
@@ -75,7 +81,23 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
       if (!mounted || !saved || !widget.session.isCurrent) return;
       final correction = send ? widget.session.savedTextCorrection : null;
       if (correction == null) {
-        Navigator.of(context).pop();
+        if (changed && !send && widget.session.isServerTrack) {
+          try {
+            await widget.editOutbox?.recordText(
+              widget.session.trackId,
+              widget.session.savedTextCorrection,
+              widget.sourceLine,
+              share: share && _autoShare,
+            );
+          } catch (_) {
+            if (mounted) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                SnackBar(content: Text(tr('edit_proposals_local_only'))),
+              );
+            }
+          }
+        }
+        if (mounted) Navigator.of(context).pop();
         return;
       }
       setState(() => _sending = true);
@@ -101,6 +123,7 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
     final result = _result;
     final canSend =
         _supported &&
+        !_autoShare &&
         (widget.session.hasTextEdits || _text.text.trim() != widget.original) &&
         result != LyricTimingProposalResult.pending &&
         result != LyricTimingProposalResult.accepted &&
@@ -155,6 +178,8 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
                 ),
               if (status != null)
                 Semantics(liveRegion: true, child: Text(status))
+              else if (_autoShare && active)
+                Text(tr('edit_proposals_save_hint'))
               else if (canSend && active)
                 Text(tr('lyric_line_share_hint')),
             ],
@@ -169,6 +194,11 @@ class _LyricLineEditDialogState extends State<LyricLineEditDialog> {
             TextButton(
               onPressed: canSave ? () => _save(send: true) : null,
               child: Text(tr('lyric_timing_propose')),
+            ),
+          if (_autoShare && active)
+            TextButton(
+              onPressed: canSave ? () => _save(share: false) : null,
+              child: Text(tr('edit_proposals_save_local')),
             ),
           FilledButton(
             onPressed: canSave ? _save : null,

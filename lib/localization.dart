@@ -1273,6 +1273,46 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Track details',
     'ja': '曲の情報',
   },
+  'edit_proposals_auto': {
+    'ru': 'Отправлять правки на проверку',
+    'en': 'Send edits for review',
+    'ja': '編集内容を確認用に送信',
+  },
+  'edit_proposals_setting_hint': {
+    'ru': 'Новые правки текста и сведений о треке предлагаются этому серверу. Выключение отменяет ожидающие заявки.',
+    'en': 'New lyrics and track details edits are sent to this server for review. Turning this off cancels unsent suggestions.',
+    'ja': '歌詞や曲の情報を新しく編集すると、このサーバーに送信されます。オフにすると未送信の提案が取り消されます。',
+  },
+  'edit_proposals_restart': {
+    'ru': 'Перезапусти плеер, чтобы настроить отправку для нового сервера.',
+    'en': 'Restart the player to set up sharing for the new server.',
+    'ja': '新しいサーバーへの送信を設定するには、プレーヤーを再起動してください。',
+  },
+  'edit_proposals_waiting': {
+    'ru': 'Ждут отправки: {count}',
+    'en': 'Waiting to send: {count}',
+    'ja': '送信待ち：{count}',
+  },
+  'edit_proposals_save_hint': {
+    'ru': 'Правка появится у тебя сразу, а на сервер уйдёт на проверку.',
+    'en': 'Your edit takes effect here immediately and is sent for review.',
+    'ja': '編集はこの端末にすぐ反映され、確認用にサーバーへ送信されます。',
+  },
+  'edit_proposals_save_local': {
+    'ru': 'Только у себя',
+    'en': 'Keep on this device',
+    'ja': 'この端末にのみ保存',
+  },
+  'edit_proposals_local_only': {
+    'ru': 'Правка сохранена у тебя, но не отправлена на проверку.',
+    'en': 'The edit was saved here but was not sent for review.',
+    'ja': '編集はこの端末に保存されましたが、確認用に送信されませんでした。',
+  },
+  'edit_proposals_setting_error': {
+    'ru': 'Не удалось сохранить настройку отправки.',
+    'en': 'Could not save the edit sharing setting.',
+    'ja': '編集の送信設定を保存できませんでした。',
+  },
   'track_details_local_hint': {
     'ru': 'Правки видны только на этом устройстве. Аудиофайл не изменится.',
     'en': 'Edits only appear on this device. The audio file stays unchanged.',

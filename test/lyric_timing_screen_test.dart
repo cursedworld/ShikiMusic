@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shiki/edit_proposal_outbox.dart';
 import 'package:shiki/globals.dart';
 import 'package:shiki/localization.dart';
 import 'package:shiki/lrc_parser.dart';
@@ -103,6 +104,7 @@ void main() {
     String language = 'ru',
     bool eligible = true,
     LyricTimingProposalClient? proposals,
+    EditProposalOutbox? editOutbox,
     LyricTextEditStore? textEdits,
     Duration position = const Duration(milliseconds: 960),
   }) async {
@@ -181,6 +183,7 @@ void main() {
           child: PresentationOverlay(
             timing: timing,
             proposals: proposals,
+            editOutbox: editOutbox,
             onSeekRequested: (position) => seek = position,
           ),
         ),
@@ -510,6 +513,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(posts, 1);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('opted-in lyrics saves send only the new edits', (tester) async {
+    final directory = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('shiki-lyric-queue-'),
+    ))!;
+    final sent = <Map<String, Object>>[];
+    final outbox = EditProposalOutbox(
+      directory,
+      serverBase: 'http://127.0.0.1:8000',
+      canSend: () => true,
+      deliver: (_, _, body, _) async {
+        sent.add(body);
+        return LyricTimingProposalResult.pending;
+      },
+    );
+    addTearDown(() async {
+      outbox.dispose();
+      await directory.delete(recursive: true);
+    });
+    await tester.runAsync(() => outbox.setEnabled(true));
+    final text = _RecordedLineEdits();
+    final fixture = await show(tester, editOutbox: outbox, textEdits: text);
+
+    Future<void> adjust() async {
+      await tester.tap(find.byKey(toggle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr('lyric_timing_earlier')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(Finder action, Finder editor) async {
+      await tester.ensureVisible(action);
+      await tester.runAsync(() async => tester.tap(action));
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        if (editor.evaluate().isEmpty && outbox.pendingCount == 0) break;
+      }
+      await tester.pumpAndSettle();
+      expect(editor, findsNothing);
+    }
+
+    await adjust();
+    await save(
+      find.text(tr('edit_proposals_save_local')),
+      find.byType(LyricTimingControls),
+    );
+    expect(fixture.store.lastSaved, 100);
+    expect(sent, isEmpty);
+
+    await adjust();
+    await save(
+      find.text(tr('lyric_timing_done')),
+      find.byType(LyricTimingControls),
+    );
+    expect(fixture.store.lastSaved, 200);
+    expect(sent.single['advance_ms'], 200);
+
+    await tester.tap(find.byKey(toggle));
+    await tester.pumpAndSettle();
+    await tapLineEditor(tester);
+    await tester.enterText(input, 'New words');
+    await tester.pumpAndSettle();
+    await save(
+      find.text(tr('playlist_save')),
+      find.byType(LyricLineEditDialog),
+    );
+    expect(text.saved, {0: 'New words'});
+    expect(sent.last['edits'], [
+      {'line_index': 0, 'text': 'New words'},
+    ]);
+    expect(sent, hasLength(2));
   });
 
   testWidgets('unsupported server leaves Done as a local action', (

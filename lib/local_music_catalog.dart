@@ -188,6 +188,10 @@ class LocalMusicEntry {
       'id': id,
       'local_key': 'local:$digest',
       if (catalogId is int && catalogId > 0) 'local_match_id': catalogId,
+      if (serverTrack?['details_revision'] case final String revision)
+        'details_revision': revision,
+      if (serverTrack?['artist_credit'] case final String credit)
+        'artist_credit': credit,
       'title': serverTrack?['title'] ?? metadata?.title ?? title,
       'duration': duration,
       'audio_file': '',

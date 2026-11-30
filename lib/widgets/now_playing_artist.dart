@@ -138,12 +138,23 @@ class NowPlayingArtist extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final credits = _credits().toList();
+    final alias = catalogArtistCredit(track);
     final hasLinks = credits.any((credit) => credit.id != null);
     final style = TextStyle(
       color: hasLinks ? Colors.white70 : Colors.white54,
       fontSize: fontSize,
     );
     if (!hasLinks) return _name(trackDisplayArtist(track), style);
+    if (_desktop && alias != null) {
+      // An edited credit does not define which words belong to which ID.
+      final credit = credits.singleOrNull;
+      return credit?.id == null
+          ? _name(alias, style)
+          : Material(
+              type: MaterialType.transparency,
+              child: _link(credit!.id!, credit.name, _name(alias, style)),
+            );
+    }
     return Material(
       type: MaterialType.transparency,
       child: _desktop

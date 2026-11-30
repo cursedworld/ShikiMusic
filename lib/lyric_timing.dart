@@ -200,6 +200,7 @@ class LyricTimingSession {
   Map<int, String> _textEdits = const {};
 
   bool get isCurrent => _isCurrent();
+  int get trackId => _trackId;
   bool get isServerTrack => _trackId > 0;
   bool get hasPreview => _preview != null;
   int get advanceMilliseconds => _preview ?? _saved;
@@ -319,15 +320,15 @@ class LyricTimingSession {
     if (isCurrent && before != _saved) _publish();
   }
 
-  Future<void> savePreview() async {
+  Future<bool> savePreview() async {
     final value = _preview;
-    if (!isCurrent || value == null) return;
+    if (!isCurrent || value == null) return false;
     if (value == _saved) {
       _preview = null;
-      return;
+      return false;
     }
     final audio = await _audioFingerprint();
-    if (!isCurrent || value != _preview) return;
+    if (!isCurrent || value != _preview) return false;
     await _store.save(
       _trackId,
       audio: audio,
@@ -338,6 +339,7 @@ class LyricTimingSession {
     _saved = value;
     if (_preview == value) _preview = null;
     if (isCurrent && before != advanceMilliseconds) _publish();
+    return true;
   }
 
   void _publish() => _onTimeline(

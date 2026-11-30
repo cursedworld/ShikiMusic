@@ -42,8 +42,15 @@ String trackDisplayTitle(dynamic track, {String fallback = ''}) =>
     (track is Map ? track['title']?.toString() : null) ??
     fallback;
 
+String? catalogArtistCredit(dynamic track) {
+  final credit = track is Map ? track['artist_credit'] : null;
+  return credit is String && credit.trim().isNotEmpty ? credit : null;
+}
+
 String trackDisplayArtist(dynamic track) =>
-    trackDetailsPatch(track)?.artist ?? trackArtistLabel(track);
+    trackDetailsPatch(track)?.artist ??
+    catalogArtistCredit(track) ??
+    trackArtistLabel(track);
 
 String _originalAlbum(dynamic track) {
   final album = track is Map ? track['album'] : null;
@@ -55,7 +62,7 @@ String trackDisplayAlbum(dynamic track) =>
 
 TrackDetails originalTrackDetails(dynamic track) => (
   title: track is Map ? track['title']?.toString() ?? '' : '',
-  artist: trackArtistLabel(track),
+  artist: catalogArtistCredit(track) ?? trackArtistLabel(track),
   album: _originalAlbum(track),
 );
 
@@ -71,7 +78,7 @@ bool matchesTrackDetailsSearch(dynamic track, String query) {
     track,
     query,
     displayTitle: patch?.title,
-    displayArtist: patch?.artist,
+    displayArtist: patch?.artist ?? catalogArtistCredit(track),
     displayAlbum: patch?.album,
   );
 }
