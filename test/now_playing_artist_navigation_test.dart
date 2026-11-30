@@ -1,6 +1,8 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiki/downloaded_only.dart';
@@ -29,6 +31,7 @@ const _track = {
 };
 const _position = Duration(seconds: 42);
 const _duration = Duration(minutes: 3);
+const _desktopPanel = ValueKey('desktop_player');
 
 Future<_PlayerState> _openPlayer(
   WidgetTester tester, {
@@ -79,7 +82,10 @@ Future<_PlayerState> _openPlayer(
                 : Row(
                     children: [
                       const Spacer(),
-                      state.buildDesktopPlayer(context),
+                      RepaintBoundary(
+                        key: _desktopPanel,
+                        child: state.buildDesktopPlayer(context),
+                      ),
                     ],
                   ),
           );
@@ -91,6 +97,21 @@ Future<_PlayerState> _openPlayer(
   return state;
 }
 
+Future<Digest?> _desktopPanelPixels(WidgetTester tester) => tester.runAsync(
+  () async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(_desktopPanel),
+    );
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData(format: ImageByteFormat.rawRgba))!;
+      return sha256.convert(bytes.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  },
+);
+
 void main() {
   testWidgets(
     'clicking the artist opens their page without changing playback',
@@ -101,9 +122,12 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(4, 4));
       addTearDown(mouse.removePointer);
+      final beforeHover = await _desktopPanelPixels(tester);
+      expect(beforeHover, isNotNull);
       await mouse.moveTo(tester.getCenter(artist));
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
+      expect(await _desktopPanelPixels(tester), beforeHover);
       expect(find.text(tr('artist_open_page')), findsNothing);
       expect(
         tester.widget<Text>(artist).style?.decoration,
@@ -129,6 +153,76 @@ void main() {
       expect(state.fullDurationNotifier.value, _duration);
     },
   );
+
+  testWidgets('each desktop credit opens its own page without a menu', (
+    tester,
+  ) async {
+    const lead = {'id': 45, 'name': 'Lead, Jr.'};
+    await _openPlayer(
+      tester,
+      track: {
+        ..._track,
+        'album': {'artist': lead},
+        'artists': [
+          lead,
+          {'id': 76, 'name': 'Guest'},
+          {'name': 'Unlisted'},
+        ],
+      },
+    );
+
+    expect(find.text('Lead, Jr.'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((widget) => widget is PopupMenuButton),
+      findsNothing,
+    );
+    await tester.tap(find.text('Unlisted'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtistScreen), findsNothing);
+
+    for (final (name, id) in [('Guest', 76), ('Lead, Jr.', 45)]) {
+      await tester.tap(find.text(name), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ArtistScreen>(find.byType(ArtistScreen)).artistId,
+        id,
+      );
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('long desktop credits stay separately reachable by keyboard', (
+    tester,
+  ) async {
+    const first = 'An unusually long lead artist name';
+    const second = 'Another unusually long guest name';
+    await _openPlayer(
+      tester,
+      track: {
+        ..._track,
+        'artists': [
+          {'id': 45, 'name': first},
+          {'id': 76, 'name': second},
+        ],
+      },
+    );
+
+    expect(
+      tester.getTopLeft(find.text(first)).dy,
+      lessThan(tester.getTopLeft(find.text(second)).dy),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<ArtistScreen>(find.byType(ArtistScreen)).artistId, 76);
+  });
 
   testWidgets('the artist link is reachable and opens with the keyboard', (
     tester,

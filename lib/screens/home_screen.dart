@@ -8089,11 +8089,10 @@ class MainAppScreenState extends State<MainAppScreen>
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 5),
-                NowPlayingArtist(
+                NowPlayingArtist.desktop(
                   track: playingTrack,
                   onOpen: _openArtistScreen,
                   fontSize: 16,
-                  centered: true,
                 ),
                 const SizedBox(height: 20),
                 Row(
