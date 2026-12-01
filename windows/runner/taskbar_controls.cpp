@@ -1,5 +1,7 @@
 #include "taskbar_controls.h"
 
+#include <dwmapi.h>
+
 #include <algorithm>
 
 // The Windows 10 SDK's GDI+ headers use unqualified min/max with NOMINMAX.
@@ -17,6 +19,9 @@ using std::min;
 namespace {
 constexpr UINT kFirstButton = 0x6B00;
 constexpr const char* kActions[] = {"favorite", "previous", "toggle", "next"};
+constexpr int kArtworkLimit = 128;
+constexpr int kThumbnailWidth = 240;
+constexpr int kThumbnailHeight = 135;
 
 std::wstring Wide(const std::string& text) {
   const int count = MultiByteToWideChar(CP_UTF8, 0, text.data(),
@@ -28,11 +33,20 @@ std::wstring Wide(const std::string& text) {
   return result;
 }
 
-bool Flag(const flutter::EncodableMap& values, const char* name) {
+template <class T>
+const T* Value(const flutter::EncodableMap& values, const char* name) {
   const auto it = values.find(flutter::EncodableValue(name));
-  if (it == values.end()) return false;
-  const auto* value = std::get_if<bool>(&it->second);
+  return it == values.end() ? nullptr : std::get_if<T>(&it->second);
+}
+
+bool Flag(const flutter::EncodableMap& values, const char* name) {
+  const auto* value = Value<bool>(values, name);
   return value && *value;
+}
+
+std::wstring Text(const flutter::EncodableMap& values, const char* name) {
+  const auto* text = Value<std::string>(values, name);
+  return text ? Wide(*text) : std::wstring{};
 }
 
 bool LightTaskbar() {
@@ -84,6 +98,57 @@ HICON DrawButton(int kind, bool light) {
   bitmap.GetHICON(&icon);
   return icon;
 }
+
+void DrawTrackThumbnail(Gdiplus::Graphics& graphics,
+                        const std::wstring& title, const std::wstring& artist,
+                        int art_width, int art_height, BYTE* art) {
+  using namespace Gdiplus;
+  const Color background(255, 32, 29, 33);
+  const SolidBrush tile(Color(255, 55, 50, 57));
+  const SolidBrush primary(Color(255, 249, 246, 249));
+  const SolidBrush secondary(Color(255, 204, 198, 206));
+  const RectF cover(12.0f, 21.5f, 92.0f, 92.0f);
+  graphics.Clear(background);
+  graphics.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+  graphics.FillRectangle(&tile, cover);
+  if (art && art_width > 0 && art_height > 0) {
+    // Flutter's rawRgba is premultiplied. The channel handler converts it to BGRA.
+    Bitmap image(art_width, art_height, art_width * 4, PixelFormat32bppPARGB, art);
+    const REAL side = static_cast<REAL>(std::min(art_width, art_height));
+    graphics.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    graphics.DrawImage(&image, cover, (art_width - side) / 2.0f,
+                       (art_height - side) / 2.0f, side, side, UnitPixel);
+  } else {
+    const Font note_font(L"Segoe UI Symbol", 24.0f, FontStyleRegular, UnitPixel);
+    StringFormat center;
+    center.SetAlignment(StringAlignmentCenter);
+    center.SetLineAlignment(StringAlignmentCenter);
+    graphics.DrawString(L"\u266B", 1, &note_font, cover, &center, &secondary);
+  }
+
+  // Give a long title up to two lines, and keep the artist on a separate line.
+  const Font title_font(L"Segoe UI", 18.0f, FontStyleBold, UnitPixel);
+  const Font artist_font(L"Segoe UI", 14.0f, FontStyleRegular, UnitPixel);
+  StringFormat wrap;
+  wrap.SetFormatFlags(StringFormatFlagsLineLimit);
+  wrap.SetTrimming(StringTrimmingEllipsisCharacter);
+  RectF title_box(116.0f, 0.0f, 112.0f, 49.0f);
+  RectF measured;
+  graphics.MeasureString(title.c_str(), -1, &title_font, title_box, &wrap, &measured);
+  title_box.Height = std::clamp(measured.Height + 1.0f, 24.0f, 49.0f);
+  const REAL artist_height = artist.empty() ? 0.0f : 23.0f;
+  title_box.Y = (kThumbnailHeight - title_box.Height - artist_height) / 2.0f;
+  graphics.DrawString(title.c_str(), -1, &title_font, title_box, &wrap, &primary);
+  if (!artist.empty()) {
+    StringFormat single_line;
+    single_line.SetFormatFlags(StringFormatFlagsNoWrap);
+    single_line.SetTrimming(StringTrimmingEllipsisCharacter);
+    const RectF artist_box(title_box.X, title_box.GetBottom() + 2.0f,
+                          title_box.Width, artist_height);
+    graphics.DrawString(artist.c_str(), -1, &artist_font, artist_box,
+                        &single_line, &secondary);
+  }
+}
 }  // namespace
 
 TaskbarControls::TaskbarControls(HWND window, flutter::BinaryMessenger* messenger)
@@ -98,12 +163,21 @@ TaskbarControls::TaskbarControls(HWND window, flutter::BinaryMessenger* messenge
   channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        const auto* values = call.arguments()
+            ? std::get_if<flutter::EncodableMap>(call.arguments()) : nullptr;
+        if (call.method_name() == "preview") {
+          if (!values && call.arguments() && !call.arguments()->IsNull()) {
+            result->Error("invalid_arguments", "Expected track details or null");
+            return;
+          }
+          UpdatePreview(values);
+          result->Success();
+          return;
+        }
         if (call.method_name() != "update") {
           result->NotImplemented();
           return;
         }
-        const auto* values = call.arguments()
-            ? std::get_if<flutter::EncodableMap>(call.arguments()) : nullptr;
         if (!values) {
           result->Error("invalid_arguments", "Expected playback state");
           return;
@@ -181,7 +255,92 @@ void TaskbarControls::UpdateButtons() {
   if (SUCCEEDED(status)) added_ = true;
 }
 
+bool TaskbarControls::SetCustomThumbnail(bool enabled) {
+  if (custom_thumbnail_ == enabled) return true;
+  const BOOL value = enabled ? TRUE : FALSE;
+  // Both attributes are needed to override the shell's window snapshot.
+  // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwmseticonicthumbnail
+  const auto bitmap = DwmSetWindowAttribute(
+      window_, DWMWA_HAS_ICONIC_BITMAP, &value, sizeof(value));
+  const auto force = DwmSetWindowAttribute(
+      window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &value, sizeof(value));
+  if (enabled && (FAILED(bitmap) || FAILED(force))) {
+    const BOOL off = FALSE;
+    DwmSetWindowAttribute(window_, DWMWA_HAS_ICONIC_BITMAP, &off, sizeof(off));
+    DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &off, sizeof(off));
+    return false;
+  }
+  custom_thumbnail_ = enabled;
+  return true;
+}
+
+void TaskbarControls::UpdatePreview(const flutter::EncodableMap* values) {
+  artwork_bgra_.clear();
+  artwork_width_ = artwork_height_ = 0;
+  if (!values || !graphics_token_) {
+    preview_title_.clear();
+    preview_artist_.clear();
+    if (custom_thumbnail_) {
+      SetCustomThumbnail(false);
+      DwmInvalidateIconicBitmaps(window_);
+    }
+    return;
+  }
+  preview_title_ = Text(*values, "title");
+  preview_artist_ = Text(*values, "artist");
+  const auto* width = Value<int32_t>(*values, "width");
+  const auto* height = Value<int32_t>(*values, "height");
+  const auto* rgba = Value<std::vector<uint8_t>>(*values, "rgba");
+  if (width && height && rgba && *width > 0 && *height > 0 &&
+      *width <= kArtworkLimit && *height <= kArtworkLimit &&
+      rgba->size() == static_cast<size_t>(*width * *height * 4)) {
+    artwork_width_ = *width;
+    artwork_height_ = *height;
+    artwork_bgra_ = *rgba;
+    for (size_t i = 0; i < artwork_bgra_.size(); i += 4) {
+      std::swap(artwork_bgra_[i], artwork_bgra_[i + 2]);
+    }
+  }
+  // The shell requests new pixels only as needed, not on playback progress.
+  // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwminvalidateiconicbitmaps
+  if (SetCustomThumbnail(true)) DwmInvalidateIconicBitmaps(window_);
+}
+
+void TaskbarControls::SendThumbnail(int max_width, int max_height) {
+  const int width = std::min({max_width, max_height * 16 / 9, kThumbnailWidth * 2});
+  const int height = width * 9 / 16;
+  if (width <= 0 || height <= 0) return;
+
+  // Use a 32-bit top-down bitmap, independent of display depth.
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = width;
+  info.bmiHeader.biHeight = -height;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void* pixels = nullptr;
+  const HBITMAP handle =
+      CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+  if (!handle) return;
+  {
+    Gdiplus::Bitmap bitmap(width, height, width * 4, PixelFormat32bppARGB,
+                           static_cast<BYTE*>(pixels));
+    Gdiplus::Graphics graphics(&bitmap);
+    graphics.ScaleTransform(static_cast<float>(width) / kThumbnailWidth,
+                            static_cast<float>(height) / kThumbnailHeight);
+    DrawTrackThumbnail(graphics, preview_title_, preview_artist_,
+                       artwork_width_, artwork_height_, artwork_bgra_.data());
+  }
+  DwmSetIconicThumbnail(window_, handle, 0);
+  DeleteObject(handle);  // DWM keeps its own copy.
+}
+
 bool TaskbarControls::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_DWMSENDICONICTHUMBNAIL && custom_thumbnail_) {
+    SendThumbnail(HIWORD(lparam), LOWORD(lparam));
+    return true;
+  }
   if (created_message_ != 0 && message == created_message_) {
     // Explorer may have restarted; create a fresh COM connection and toolbar.
     ConnectTaskbar();

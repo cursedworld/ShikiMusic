@@ -649,9 +649,9 @@ const Map<String, Map<String, String>> _translations = {
     'ja': 'ライブラリにない曲：{count}曲',
   },
   'stats_playlist_empty': {
-    'ru': 'Из этого топа нечего добавить в плейлист.',
-    'en': 'There are no tracks from this ranking to add.',
-    'ja': 'このランキングから追加できる曲がありません。',
+    'ru': 'В плейлист нечего добавить. Попробуй другой период.',
+    'en': 'No tracks to add to the playlist. Try a different period.',
+    'ja': 'プレイリストに追加できる曲がありません。別の期間を選んでみてください。',
   },
   'stats_playlist_created': {
     'ru': 'Плейлист создан',
@@ -876,10 +876,11 @@ const Map<String, Map<String, String>> _translations = {
   },
   'replay_gain_hint': {
     'ru':
-        'Приглушает громкие MP3 по тегу ReplayGain или замеру. Свои MP3 можно измерить из меню трека.',
+        'Плеер приглушает громкие треки по тегам ReplayGain или сохранённым замерам. Для своих MP3 выбери «Измерить громкость» в меню трека.',
     'en':
-        'Turns down loud MP3s using ReplayGain or a measurement. Measure your own MP3s from the track menu.',
-    'ja': 'ReplayGain タグや測定結果に基づいて大きな音を抑えます。追加した MP3 は曲のメニューから測定できます。',
+        'Turns down loud tracks using ReplayGain tags or saved measurements. For your own MP3s, choose "Measure loudness" in the track menu.',
+    'ja':
+        'ReplayGain タグや測定結果をもとに、大きすぎる曲の音量を下げます。追加した MP3 は、曲のメニューで「音量を測定」を選べます。',
   },
   'loudness_title': {
     'ru': 'Измерить громкость',
@@ -940,10 +941,10 @@ const Map<String, Map<String, String>> _translations = {
   },
   'loudness_apply_hint': {
     'ru':
-        'Результат подхватится при следующем открытии трека, если включено выравнивание громкости.',
+        'При следующем открытии трека плеер учтёт замер, если включено выравнивание громкости.',
     'en':
-        'With loudness matching on, the result takes effect the next time the track loads.',
-    'ja': '音量をそろえる設定がオンなら、次に曲を読み込むときに結果が適用されます。',
+        'If loudness matching is on, the player uses the measurement the next time it opens the track.',
+    'ja': '「曲の音量をそろえる」がオンなら、次に曲を開くときに測定結果が反映されます。',
   },
   'smooth_track_transitions': {
     'ru': 'Плавные переходы',
@@ -1145,14 +1146,15 @@ const Map<String, Map<String, String>> _translations = {
   'storage_delete': {'ru': 'Удалить', 'en': 'Delete', 'ja': '削除'},
   'storage_full_clips_hint': {
     'ru':
-        'Музыка и превью останутся. Открытые клипы и загрузки не затрагиваются.',
-    'en': 'Music and previews stay. Open clips and downloads are skipped.',
-    'ja': '音楽とプレビューは残ります。再生中やダウンロード中の動画は削除しません。',
+        'Музыка и превью останутся. Плеер пропустит клипы, которые сейчас открыты или скачиваются.',
+    'en':
+        'Your music and previews stay. Clips that are open or still downloading won’t be deleted.',
+    'ja': '音楽とプレビューは残ります。開いている動画やダウンロード中の動画は削除しません。',
   },
   'storage_full_clips_skipped': {
-    'ru': 'Пропущено занятых файлов: {count}.',
-    'en': 'Files in use skipped: {count}.',
-    'ja': '使用中のためスキップ：{count}件。',
+    'ru': 'Клипы ещё используются. Пропущено: {count}.',
+    'en': 'Clips kept because they’re still in use: {count}.',
+    'ja': '使用中で削除しなかった動画：{count}件。',
   },
   'storage_full_clips_failed': {
     'ru': 'Не удалось удалить все полные клипы.',
@@ -1279,13 +1281,15 @@ const Map<String, Map<String, String>> _translations = {
     'ja': '編集内容を確認用に送信',
   },
   'edit_proposals_setting_hint': {
-    'ru': 'Новые правки текста и сведений о треке предлагаются этому серверу. Выключение отменяет ожидающие заявки.',
-    'en': 'New lyrics and track details edits are sent to this server for review. Turning this off cancels unsent suggestions.',
-    'ja': '歌詞や曲の情報を新しく編集すると、このサーバーに送信されます。オフにすると未送信の提案が取り消されます。',
+    'ru':
+        'Плеер отправляет новые правки текста, тайминга и сведений о треке на этот сервер. Если выключишь настройку, неотправленные правки останутся только у тебя.',
+    'en':
+        'New edits to lyrics, timing and track details go to this server. Turn this off to keep unsent edits on this device.',
+    'ja': '歌詞や表示タイミング、曲の情報を変更すると、このサーバーに送信します。オフにすると、まだ送っていない変更はこの端末だけに残ります。',
   },
   'edit_proposals_restart': {
-    'ru': 'Перезапусти плеер, чтобы настроить отправку для нового сервера.',
-    'en': 'Restart the player to set up sharing for the new server.',
+    'ru': 'Перезапусти плеер, чтобы настроить отправку на новый сервер.',
+    'en': 'Restart the player to use this setting with the new server.',
     'ja': '新しいサーバーへの送信を設定するには、プレーヤーを再起動してください。',
   },
   'edit_proposals_waiting': {
@@ -1294,24 +1298,26 @@ const Map<String, Map<String, String>> _translations = {
     'ja': '送信待ち：{count}',
   },
   'edit_proposals_save_hint': {
-    'ru': 'Правка появится у тебя сразу, а на сервер уйдёт на проверку.',
-    'en': 'Your edit takes effect here immediately and is sent for review.',
-    'ja': '編集はこの端末にすぐ反映され、確認用にサーバーへ送信されます。',
+    'ru':
+        'Правка появится у тебя сразу. Плеер отправит её на проверку, когда сервер будет доступен.',
+    'en':
+        'Your edit takes effect on this device right away. The player sends it for review when it can reach the server.',
+    'ja': '変更はこの端末にすぐ反映されます。サーバーにつながったら、確認のために送信します。',
   },
   'edit_proposals_save_local': {
     'ru': 'Только у себя',
     'en': 'Keep on this device',
-    'ja': 'この端末にのみ保存',
+    'ja': 'この端末だけに保存',
   },
   'edit_proposals_local_only': {
-    'ru': 'Правка сохранена у тебя, но не отправлена на проверку.',
-    'en': 'The edit was saved here but was not sent for review.',
-    'ja': '編集はこの端末に保存されましたが、確認用に送信されませんでした。',
+    'ru': 'Правка сохранена только на этом устройстве.',
+    'en': 'Your edit is saved on this device only.',
+    'ja': '変更はこの端末だけに保存しました。',
   },
   'edit_proposals_setting_error': {
     'ru': 'Не удалось сохранить настройку отправки.',
-    'en': 'Could not save the edit sharing setting.',
-    'ja': '編集の送信設定を保存できませんでした。',
+    'en': 'Could not save this setting.',
+    'ja': '送信の設定を保存できませんでした。',
   },
   'track_details_local_hint': {
     'ru': 'Правки видны только на этом устройстве. Аудиофайл не изменится.',
@@ -1514,9 +1520,9 @@ const Map<String, Map<String, String>> _translations = {
     'ja': 'フルサイズの動画をダウンロード',
   },
   'clip_restore_failed': {
-    'ru': 'Не удалось открыть клип. Закрой окно и попробуй ещё раз.',
-    'en': 'Could not open the clip. Close this window and try again.',
-    'ja': '動画を開けませんでした。ウィンドウを閉じて、もう一度お試しください。',
+    'ru': 'Клип не открылся. Закрой просмотр и открой клип снова.',
+    'en': 'Could not open the clip. Close this view and open the clip again.',
+    'ja': '動画を開けませんでした。この画面を閉じて、もう一度動画を開いてください。',
   },
   'download_album': {
     'ru': 'Скачать альбом',

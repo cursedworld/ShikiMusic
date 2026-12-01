@@ -176,6 +176,13 @@ void main() {
 
       mock('plugins.flutter.io/path_provider', (_) async => root.path);
       expect((await getDocumentsRootDirectory()).path, root.path);
+      final taskbarTitles = <String>[];
+      mock('shiki/taskbar_controls', (call) async {
+        if (call.method == 'preview' && call.arguments is Map) {
+          taskbarTitles.add(call.arguments['title'] as String);
+        }
+        return null;
+      });
       mock('xyz.luan/audioplayers.global', (_) async => null);
       mock('xyz.luan/audioplayers.global/events', (_) async => null);
       final sources = <Map>[];
@@ -387,6 +394,18 @@ void main() {
             );
             expect(sources.last['isLocal'], isTrue);
             expect(calls, isEmpty);
+            if (Platform.isWindows) {
+              expect(
+                taskbarTitles,
+                containsAllInOrder(['First download', 'Last download']),
+              );
+              final beforeProgress = taskbarTitles.length;
+              for (var i = 1; i < 15; i++) {
+                state.currentPositionNotifier.value = Duration(seconds: i);
+              }
+              await tester.pump();
+              expect(taskbarTitles, hasLength(beforeProgress));
+            }
 
             await openSettings();
             expect(tester.widget<SwitchListTile>(switchFinder).value, isTrue);

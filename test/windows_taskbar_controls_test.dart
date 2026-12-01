@@ -1,8 +1,49 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:shiki/windows_taskbar_controls.dart';
+
+Uint8List coverPixels(int red, int blue) {
+  final image = img.Image(width: 256, height: 192)
+    ..clear(img.ColorRgb8(red, 0, blue));
+  return img.encodePng(image);
+}
+
+class _DelayedCover extends ImageProvider<_DelayedCover> {
+  final available = Completer<void>();
+  final decoded = Completer<void>();
+
+  @override
+  Future<_DelayedCover> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _DelayedCover key,
+    ImageDecoderCallback decode,
+  ) {
+    final stream = MultiFrameImageStreamCompleter(
+      codec: available.future.then(
+        (_) async =>
+            decode(await ui.ImmutableBuffer.fromUint8List(coverPixels(255, 0))),
+      ),
+      scale: 1,
+    );
+    late final ImageStreamListener witness;
+    witness = ImageStreamListener((image, _) {
+      image.dispose();
+      stream.removeListener(witness);
+      decoded.complete();
+    });
+    stream.addListener(witness);
+    return stream;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -92,6 +133,79 @@ void main() {
     expect(updates[2].arguments['favorite'], isTrue);
     expect(updates.last.arguments['playPauseTip'], 'Play');
   });
+
+  test(
+    'window preview refreshes on track change, independent of the buttons',
+    () async {
+      const preview = (
+        trackId: 1,
+        title: 'Same title',
+        artist: 'Band',
+        artwork: null,
+      );
+      await state(playing: true);
+      controls.updatePreview(preview);
+      for (var i = 0; i < 100; i++) {
+        controls.updatePreview(preview);
+      }
+      await state(playing: true);
+      controls.updatePreview((
+        trackId: 2,
+        title: 'Same title',
+        artist: 'Band',
+        artwork: null,
+      ));
+      controls.updatePreview(null);
+      expect(updates.map((call) => call.method), [
+        'update',
+        'preview',
+        'preview',
+        'preview',
+      ]);
+      expect(updates.last.arguments, isNull);
+    },
+  );
+
+  test(
+    'late artwork cannot replace the next track and the bitmap stays small',
+    () async {
+      final blue = Completer<Map>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        updates.add(call);
+        final args = call.arguments as Map;
+        if (args['title'] == 'New' && args.containsKey('rgba')) {
+          blue.complete(args);
+        }
+        return null;
+      });
+      final delayed = _DelayedCover();
+      controls.updatePreview((
+        trackId: 1,
+        title: 'Old',
+        artist: 'A',
+        artwork: delayed,
+      ));
+      controls.updatePreview((
+        trackId: 2,
+        title: 'New',
+        artist: 'B',
+        artwork: MemoryImage(coverPixels(0, 255)),
+      ));
+      expect(updates.last.arguments, {'title': 'New', 'artist': 'B'});
+      final preview = await blue.future.timeout(const Duration(seconds: 3));
+      expect((preview['width'], preview['height']), (128, 96));
+      final rgba = preview['rgba'] as Uint8List;
+      expect(rgba, hasLength(128 * 96 * 4));
+      expect(rgba.take(4), [0, 0, 255, 255]);
+      delayed.available.complete();
+      await delayed.decoded.future.timeout(const Duration(seconds: 3));
+      expect(
+        updates.where((call) => (call.arguments as Map).containsKey('rgba')),
+        hasLength(1),
+      );
+      expect(updates.last.arguments, same(preview));
+    },
+  );
 
   test(
     'missing or temporarily failing native bridge never breaks playback',

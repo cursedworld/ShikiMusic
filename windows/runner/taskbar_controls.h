@@ -7,8 +7,10 @@
 #include <flutter/standard_method_codec.h>
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Windows thumbnail toolbar, independent of window activation/lifecycle.
 class TaskbarControls {
@@ -21,6 +23,9 @@ class TaskbarControls {
  private:
   void ConnectTaskbar();
   void UpdateButtons();
+  void UpdatePreview(const flutter::EncodableMap* values);
+  bool SetCustomThumbnail(bool enabled);
+  void SendThumbnail(int max_width, int max_height);
   void CreateIcons();
   void DestroyIcons();
 
@@ -31,6 +36,12 @@ class TaskbarControls {
   bool has_track_ = false;
   bool playing_ = false;
   bool favorite_ = false;
+  bool custom_thumbnail_ = false;
+  std::wstring preview_title_;
+  std::wstring preview_artist_;
+  int artwork_width_ = 0;
+  int artwork_height_ = 0;
+  std::vector<uint8_t> artwork_bgra_;
   ULONG_PTR graphics_token_ = 0;
   std::array<HICON, 6> icons_{};
   std::array<std::wstring, 4> tips_{

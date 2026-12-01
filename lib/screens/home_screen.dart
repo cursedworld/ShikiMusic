@@ -380,6 +380,7 @@ class MainAppScreenState extends State<MainAppScreen>
 
   /// Sync current track metadata to Media3 notification.
   void _syncMediaSessionMetadata() {
+    _syncTaskbarPreview();
     _syncLinuxMediaSession();
     if (!_mediaSessionActive || _mediaSession == null) return;
     if (playingQueue.isEmpty) return;
@@ -1992,6 +1993,7 @@ class MainAppScreenState extends State<MainAppScreen>
 
   void _syncTaskbarControls() {
     if (_stateDisposing || _taskbarControls == null) return;
+    _syncTaskbarPreview();
     final hasTrack = playingIndex >= 0 && playingIndex < playingQueue.length;
     final favorite = hasTrack && favs.contains(playingTrack['id']);
     unawaited(
@@ -2007,6 +2009,28 @@ class MainAppScreenState extends State<MainAppScreen>
         nextTip: tr('taskbar_next'),
       ),
     );
+  }
+
+  void _syncTaskbarPreview() {
+    final controls = _taskbarControls;
+    if (_stateDisposing || controls == null) return;
+    final track = activeTrackNotifier.value;
+    if (track is! Map || track['id'] is! int) {
+      controls.updatePreview(null);
+      return;
+    }
+    final details = displayTrackDetails(track);
+    controls.updatePreview((
+      trackId: track['id'] as int,
+      title: details.title,
+      artist: details.artist,
+      artwork: getPictureProvider(track),
+    ));
+  }
+
+  void _trackArtworkReady(int id) {
+    invalidateTrackCover(id);
+    if (activeTrackNotifier.value?['id'] == id) _syncTaskbarPreview();
   }
 
   Future<void> _onTaskbarAction(String action) async {
@@ -3997,7 +4021,7 @@ class MainAppScreenState extends State<MainAppScreen>
             _resolveAbsoluteUrl(url),
             destination,
           )) {
-            invalidateTrackCover(id);
+            _trackArtworkReady(id);
           }
         } catch (error) {
           debugPrint('Artwork refresh deferred: $error');
@@ -4677,6 +4701,7 @@ class MainAppScreenState extends State<MainAppScreen>
       await store.save(key, patch);
       if (!mounted || _stateDisposing) return;
       setState(() {});
+      _syncTaskbarPreview();
       _notifyArtistLibraryChanged();
       _notifyPlayNext();
       if (outbox == null || target is! int || target <= 0) return;
@@ -4888,7 +4913,7 @@ class MainAppScreenState extends State<MainAppScreen>
             )) {
               throw const FileSystemException('Cover download failed');
             }
-            invalidateTrackCover(id);
+            _trackArtworkReady(id);
           }
         } catch (error) {
           errors[DownloadComponent.cover] = _downloadError(error);
