@@ -185,6 +185,73 @@ void main() {
     );
   }
 
+  testWidgets('keeps hover tooltips by default and saves changes', (
+    tester,
+  ) async {
+    final file = File('${directory.path}/shiki_settings.json')
+      ..writeAsStringSync(jsonEncode({'backgroundDimming': 38}));
+    final row = find.byKey(const ValueKey('hide_tooltips_switch'));
+    bool isHidden() => tester.widget<SwitchListTile>(row).value;
+
+    Future<void> open() async {
+      await show(tester, width: 320, scale: 2);
+      await drive(tester, () => editable(tester));
+      await tester.scrollUntilVisible(
+        row,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> toggleAndSave(bool expected) async {
+      final change =
+          tester.widget<SwitchListTile>(row).onChanged!
+              as Future<void> Function(bool);
+      // Finish the shared settings write in the real I/O zone.
+      await tester.runAsync(() => change(expected));
+      await tester.pump();
+      expect(isHidden(), expected);
+      expect(jsonDecode(file.readAsStringSync())['hideTooltips'], expected);
+    }
+
+    await open();
+    expect(isHidden(), isFalse);
+    await toggleAndSave(true);
+    await tester.pumpWidget(const SizedBox());
+    await open();
+    expect(isHidden(), isTrue);
+    await toggleAndSave(false);
+    expect(jsonDecode(file.readAsStringSync())['backgroundDimming'], 38);
+  });
+
+  testWidgets('tooltip switch fits in all three languages', (tester) async {
+    const labels = {
+      'ru': 'Скрывать подсказки',
+      'en': 'Hide tooltips',
+      'ja': 'ツールチップを非表示',
+    };
+    final file = File('${directory.path}/shiki_settings.json');
+    final row = find.byKey(const ValueKey('hide_tooltips_switch'));
+    for (final MapEntry(key: language, value: label) in labels.entries) {
+      file.writeAsStringSync(jsonEncode({'language': language}));
+      await show(tester, width: 320, scale: 2);
+      await drive(tester, () => editable(tester));
+      await tester.scrollUntilVisible(
+        row,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text(label)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('chooses a GIF intact and keeps it if a replacement is invalid', (
     tester,
   ) async {

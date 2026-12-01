@@ -36,6 +36,7 @@ import '../edit_proposal_outbox.dart';
 import '../full_clip_cache.dart';
 import '../globals.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../lrc_parser.dart';
 import '../lyric_text_edits.dart';
 import '../lyric_timing.dart';
@@ -68,6 +69,7 @@ import '../mobile_motion.dart';
 import '../safe_file_migration.dart';
 import '../server_config.dart';
 import '../track_details.dart';
+import '../track_search.dart';
 import '../track_fade.dart';
 import '../track_crossfade.dart';
 import '../track_transition_mode.dart';
@@ -87,6 +89,7 @@ import '../widgets/now_playing_artist.dart';
 import '../widgets/play_next_panel.dart';
 import '../widgets/track_details_dialog.dart';
 import '../widgets/track_metadata_dialog.dart';
+import '../widgets/track_search_dialog.dart';
 import '../widgets/playlist_crop_dialog.dart';
 import '../widgets/playlist_name_dialog.dart';
 import '../widgets/playlist_track_list.dart';
@@ -685,6 +688,8 @@ class MainAppScreenState extends State<MainAppScreen>
   int _lyricsSearchQueryRevision = 0;
   bool _preparingLyricsSearch = false;
   bool isSearchLoading = false;
+  bool _choosingTrackSearchResult = false;
+  bool get _showSearchProgress => isSearchLoading && !_choosingTrackSearchResult;
   bool _retryingAlbumTrack = false;
   String? _albumImportProgress;
   bool _importErrorsOpen = false;
@@ -751,6 +756,7 @@ class MainAppScreenState extends State<MainAppScreen>
       activeTrackNotifier.addListener(_syncTaskbarControls);
       isPlayingNotifier.addListener(_syncTaskbarControls);
       languageNotifier.addListener(_syncTaskbarControls);
+      hideTooltipsNotifier.addListener(_syncTaskbarControls);
       _syncTaskbarControls();
     }
 
@@ -853,6 +859,7 @@ class MainAppScreenState extends State<MainAppScreen>
     activeTrackNotifier.removeListener(_syncTaskbarControls);
     isPlayingNotifier.removeListener(_syncTaskbarControls);
     languageNotifier.removeListener(_syncTaskbarControls);
+    hideTooltipsNotifier.removeListener(_syncTaskbarControls);
     _taskbarControls?.dispose();
     unawaited(_statisticsStateSubscription?.cancel());
     unawaited(
@@ -2001,6 +2008,7 @@ class MainAppScreenState extends State<MainAppScreen>
         hasTrack: hasTrack,
         playing: isPlaying,
         favorite: favorite,
+        hideTooltips: hideTooltipsNotifier.value,
         favoriteTip: tr(
           favorite ? 'taskbar_favorite_remove' : 'taskbar_favorite_add',
         ),
@@ -3691,7 +3699,7 @@ class MainAppScreenState extends State<MainAppScreen>
       color: Colors.white70,
       size: 22,
     ),
-  );
+  ).keepTooltipLabel();
 
   void _applyTracks(List<dynamic> serverTracks) {
     if (_stateDisposing) return;
@@ -4098,19 +4106,56 @@ class MainAppScreenState extends State<MainAppScreen>
       await _importAlbum(query);
       return;
     }
+    final revision = downloadedOnly.revision;
+    bool current() => _catalogRequestCurrent(revision);
+    bool canShowResults() =>
+        current() &&
+        searchQuery.trim() == query &&
+        ModalRoute.of(context)?.isCurrent == true;
+
     setState(() => isSearchLoading = true);
     try {
-      final queryEndpoint = configuredServerUri(
-        '/api/smart_search/',
-        queryParameters: <String, Object?>{'q': query},
-      );
-      final res = await _serverClient
-          .get(queryEndpoint)
-          .timeout(const Duration(minutes: 5));
+      final Future<http.Response> importRequest;
+      if (query.contains('://')) {
+        importRequest = _serverClient.get(
+          configuredServerUri(
+            '/api/smart_search/',
+            queryParameters: {'q': query},
+          ),
+        );
+      } else {
+        final results = await searchYouTubeTracks(
+          _serverClient,
+          configuredServerUri(
+            '/api/tracks/search/',
+            queryParameters: {'q': query},
+          ),
+        );
+        if (!mounted || !canShowResults()) return;
+        if (results.isEmpty) {
+          _showSearchNotice('search_youtube_empty');
+          return;
+        }
+        Tooltip.dismissAllToolTips();
+        setState(() => _choosingTrackSearchResult = true);
+        final selected = await showDialog<TrackSearchResult>(
+          context: context,
+          builder: (_) => TrackSearchDialog(results: results),
+        );
+        if (selected == null || !mounted || !current()) return;
+        setState(() => _choosingTrackSearchResult = false);
+        importRequest = _serverClient.post(
+          configuredServerUri('/api/smart_search/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: json.encode({'source_url': selected.source.toString()}),
+        );
+      }
+      final res = await importRequest.timeout(const Duration(minutes: 5));
+      if (!mounted || !current()) return;
       final response = _decodeApiResponse(res);
       if (res.statusCode == HttpStatus.ok) {
         await syncDatabase();
-        if (mounted && !_stateDisposing) {
+        if (mounted && current()) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(tr('track_search_complete')),
@@ -4123,8 +4168,10 @@ class MainAppScreenState extends State<MainAppScreen>
           response['error']?.toString() ?? 'HTTP ${res.statusCode}',
         );
       }
+    } on TrackSearchFailure catch (error) {
+      if (mounted && canShowResults()) _showSearchNotice(error.messageKey);
     } catch (error) {
-      if (mounted && !_stateDisposing) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${tr('search_failed')}: ${_downloadError(error)}'),
@@ -4133,8 +4180,20 @@ class MainAppScreenState extends State<MainAppScreen>
         );
       }
     } finally {
-      if (mounted && !_stateDisposing) setState(() => isSearchLoading = false);
+      if (mounted && !_stateDisposing) {
+        setState(() {
+          isSearchLoading = false;
+          _choosingTrackSearchResult = false;
+        });
+      }
     }
+  }
+
+  void _showSearchNotice(String messageKey) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(tr(messageKey))));
   }
 
   Map<String, dynamic> _decodeApiResponse(http.Response response) {
@@ -4475,7 +4534,7 @@ class MainAppScreenState extends State<MainAppScreen>
           tooltip: tr('track_updates'),
           onPressed: _showTrackUpdates,
           icon: Icon(Icons.system_update_alt, color: accentColorNotifier.value),
-        )
+        ).keepTooltipLabel()
       : const SizedBox.shrink();
 
   Widget _buildCatalogSyncButton() => downloadedOnly.value
@@ -5758,7 +5817,7 @@ class MainAppScreenState extends State<MainAppScreen>
             isLabelVisible: count > 0,
             child: const Icon(Icons.queue_music_rounded, color: Colors.white70),
           ),
-        ),
+        ).keepTooltipLabel(),
       );
     },
   );
@@ -7250,7 +7309,7 @@ class MainAppScreenState extends State<MainAppScreen>
         ),
         tooltip: tr('delete_downloaded_track'),
         onPressed: () => deleteDownloadedTrack(playingTrack),
-      );
+      ).keepTooltipLabel();
     } else if (downloadedOnly.value) {
       return const SizedBox(width: 24);
     } else {
@@ -7347,11 +7406,18 @@ class MainAppScreenState extends State<MainAppScreen>
       child: TextField(
         controller: searchInput,
         focusNode: searchFocusNode,
+        textInputAction: TextInputAction.search,
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
           hintText: tr('search_hint_senpai'),
           hintStyle: const TextStyle(color: Colors.white54),
-          prefixIcon: const Icon(Icons.search, color: Colors.white54),
+          prefixIcon: downloadedOnly.value || searchQuery.trim().isEmpty
+              ? const Icon(Icons.search, color: Colors.white54)
+              : IconButton(
+                  tooltip: tr('search_online'),
+                  onPressed: isSearchLoading ? null : downloadFromNetwork,
+                  icon: const Icon(Icons.search, color: Colors.white54),
+                ).keepTooltipLabel(),
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 20,
@@ -7379,7 +7445,7 @@ class MainAppScreenState extends State<MainAppScreen>
                       ? tr('import_album')
                       : '${tr('import_progress')}: $_albumImportProgress',
                   onPressed: isSearchLoading ? null : _showAlbumImport,
-                  icon: isSearchLoading
+                  icon: _showSearchProgress
                       ? const SizedBox(
                           width: 18,
                           height: 18,
@@ -7390,7 +7456,7 @@ class MainAppScreenState extends State<MainAppScreen>
                           color: Colors.white54,
                           size: 18,
                         ),
-                ),
+                ).keepTooltipLabel(),
             ],
           ),
         ),
@@ -7421,7 +7487,7 @@ class MainAppScreenState extends State<MainAppScreen>
             ),
             tooltip: tr('sidebar_home'),
             onPressed: () => _selectNav(0),
-          ),
+          ).keepTooltipLabel(),
           const SizedBox(height: 20),
           IconButton(
             icon: Icon(
@@ -7430,7 +7496,7 @@ class MainAppScreenState extends State<MainAppScreen>
             ),
             tooltip: tr('sidebar_favorites'),
             onPressed: () => _selectNav(1),
-          ),
+          ).keepTooltipLabel(),
           const SizedBox(height: 20),
           IconButton(
             icon: Icon(
@@ -7439,7 +7505,7 @@ class MainAppScreenState extends State<MainAppScreen>
             ),
             tooltip: tr('sidebar_downloaded'),
             onPressed: () => _selectNav(2),
-          ),
+          ).keepTooltipLabel(),
           const SizedBox(height: 20),
           IconButton(
             icon: Icon(
@@ -7451,7 +7517,7 @@ class MainAppScreenState extends State<MainAppScreen>
               _selectNav(-1);
               unawaited(_syncArtistsCache());
             },
-          ),
+          ).keepTooltipLabel(),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 15),
             child: Divider(color: Colors.white24, indent: 15, endIndent: 15),
@@ -7503,7 +7569,7 @@ class MainAppScreenState extends State<MainAppScreen>
                         ),
                       ),
                     ),
-                  ),
+                  ).keepTooltipLabel(),
                 );
               },
             ),
@@ -7523,7 +7589,7 @@ class MainAppScreenState extends State<MainAppScreen>
               icon: const Icon(Icons.add_box, color: Colors.white54),
               onPressed: showCreatePlaylistDialog,
             ),
-          ),
+          ).keepTooltipLabel(),
           const SizedBox(height: 10),
           Tooltip(
             message: tr('settings'),
@@ -7540,7 +7606,7 @@ class MainAppScreenState extends State<MainAppScreen>
               icon: const Icon(Icons.settings, color: Colors.white54),
               onPressed: _openSettings,
             ),
-          ),
+          ).keepTooltipLabel(),
           const SizedBox(height: 30),
         ],
       ),
@@ -8229,7 +8295,7 @@ class MainAppScreenState extends State<MainAppScreen>
                         ),
                         tooltip: tr('taskbar_previous'),
                         onPressed: () => prevTrack(),
-                      ),
+                      ).keepTooltipLabel(),
                       const SizedBox(width: 10),
                       IconButton(
                         iconSize: 64,
@@ -8243,7 +8309,7 @@ class MainAppScreenState extends State<MainAppScreen>
                           isPlaying ? 'taskbar_pause' : 'taskbar_play',
                         ),
                         onPressed: pauseTrack,
-                      ),
+                      ).keepTooltipLabel(),
                       const SizedBox(width: 10),
                       IconButton(
                         icon: const Icon(
@@ -8253,7 +8319,7 @@ class MainAppScreenState extends State<MainAppScreen>
                         ),
                         tooltip: tr('taskbar_next'),
                         onPressed: () => nextTrack(),
-                      ),
+                      ).keepTooltipLabel(),
                       const SizedBox(width: 10),
                       IconButton(
                         icon: const Icon(
@@ -8263,7 +8329,7 @@ class MainAppScreenState extends State<MainAppScreen>
                         ),
                         tooltip: tr('open_lyrics'),
                         onPressed: showLyricsScreen,
-                      ),
+                      ).keepTooltipLabel(),
                       const SizedBox(width: 5),
                       // Shuffle button
                       IconButton(
@@ -8276,7 +8342,7 @@ class MainAppScreenState extends State<MainAppScreen>
                             ? tr('shuffle_off')
                             : tr('artist_shuffle'),
                         onPressed: toggleShuffle,
-                      ),
+                      ).keepTooltipLabel(),
                       const SizedBox(width: 5),
                       IconButton(
                         icon: Icon(
@@ -8294,7 +8360,7 @@ class MainAppScreenState extends State<MainAppScreen>
                           LoopMode.one => 'repeat_track',
                         }),
                         onPressed: toggleLoopMode,
-                      ),
+                      ).keepTooltipLabel(),
                     ],
                   ),
                 ),
@@ -8593,7 +8659,7 @@ class MainAppScreenState extends State<MainAppScreen>
                     )
                   : finalList.isEmpty
                   ? Center(
-                      child: isSearchLoading
+                      child: _showSearchProgress
                           ? Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -8637,7 +8703,9 @@ class MainAppScreenState extends State<MainAppScreen>
                                 if (searchQuery.isNotEmpty && !localOnly) ...[
                                   const SizedBox(height: 20),
                                   ElevatedButton.icon(
-                                    onPressed: downloadFromNetwork,
+                                    onPressed: isSearchLoading
+                                        ? null
+                                        : downloadFromNetwork,
                                     icon: const Icon(Icons.cloud_sync),
                                     label: Text(tr('search_online')),
                                     style: ElevatedButton.styleFrom(
@@ -8890,7 +8958,7 @@ class MainAppScreenState extends State<MainAppScreen>
                                         Icons.download,
                                         color: Colors.white54,
                                       ),
-                                    )
+                                    ).keepTooltipLabel()
                                   else if (ownTrack)
                                     LocalMusicIndicator(
                                       key: ValueKey(
@@ -8920,7 +8988,7 @@ class MainAppScreenState extends State<MainAppScreen>
                                       tooltip: tr('delete_downloaded_track'),
                                       onPressed: () =>
                                           deleteDownloadedTrack(currentObject),
-                                    )
+                                    ).keepTooltipLabel()
                                   else if (!localOnly)
                                     IconButton(
                                       icon: const Icon(
@@ -8987,6 +9055,7 @@ class MainAppScreenState extends State<MainAppScreen>
                 backgroundColor: Colors.black,
                 title: const Text("ShikiMusic"),
                 elevation: 0,
+                leading: const DrawerButton().keepTooltipLabel(),
               )
             : null,
         drawer: isMobile

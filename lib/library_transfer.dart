@@ -393,6 +393,7 @@ void _validateJson(
             'smoothTrackTransitions',
             'replayGainEnabled',
             'compactTrackList',
+            'hideTooltips',
             'discordShowGitHubButton',
             'discordLyricsStatus',
             'discordPresenceEnabled',

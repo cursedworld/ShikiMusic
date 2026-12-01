@@ -12,6 +12,7 @@ import '../cover_processing.dart';
 import '../downloaded_only.dart';
 import '../local_music_catalog.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../music_import.dart';
 import '../platform_capabilities.dart';
 import '../server_config.dart';
@@ -490,7 +491,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
           onPressed: () => _selection.isNotEmpty
               ? setState(_selection.clear)
               : Navigator.pop(context),
-        ),
+        ).keepTooltipLabel(),
       ),
       body: ValueListenableBuilder<String?>(
         valueListenable: customBackgroundNotifier,
@@ -783,7 +784,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                                             ),
                                           );
                                         },
-                                ),
+                                ).keepTooltipLabel(),
                             ],
                           ),
                         ],
@@ -941,7 +942,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                                       color: Colors.white54,
                                       size: 22,
                                     ),
-                                  )
+                                  ).keepTooltipLabel()
                                 else if (isLocalMusic(track))
                                   LocalMusicIndicator(
                                     available: isDownloaded,
@@ -972,7 +973,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                                       widget.onDeleteDownloadedTrack(track);
                                       setState(() {});
                                     },
-                                  )
+                                  ).keepTooltipLabel()
                                 else if (!localOnly)
                                   IconButton(
                                     icon: const Icon(

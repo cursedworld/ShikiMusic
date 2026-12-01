@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../catalog_sync.dart';
 import '../localization.dart';
+import 'tooltip_labels.dart';
 
 class CatalogSyncButton extends StatelessWidget {
   const CatalogSyncButton({
@@ -49,7 +50,7 @@ class CatalogSyncButton extends StatelessWidget {
             _ => Colors.white54,
           },
         ),
-      );
+      ).keepTooltipLabel();
     },
   );
 }

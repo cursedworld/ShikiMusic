@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../globals.dart';
 import '../localization.dart';
+import 'tooltip_labels.dart';
 import '../mobile_motion.dart';
 
 class MobilePlaybackControls extends StatelessWidget {
@@ -46,7 +47,7 @@ class MobilePlaybackControls extends StatelessWidget {
             size: 22,
           ),
           onPressed: onShuffle,
-        ),
+        ).keepTooltipLabel(),
         IconButton(
           tooltip: tr(
             isFavorite ? 'taskbar_favorite_remove' : 'taskbar_favorite_add',
@@ -57,7 +58,7 @@ class MobilePlaybackControls extends StatelessWidget {
             size: 22,
           ),
           onPressed: onFavorite,
-        ),
+        ).keepTooltipLabel(),
         IconButton(
           tooltip: tr('taskbar_previous'),
           icon: const Icon(
@@ -66,7 +67,7 @@ class MobilePlaybackControls extends StatelessWidget {
             size: 28,
           ),
           onPressed: onPrevious,
-        ),
+        ).keepTooltipLabel(),
         IconButton(
           tooltip: tr(isPlaying ? 'taskbar_pause' : 'taskbar_play'),
           icon: AnimatedSwitcher(
@@ -81,7 +82,7 @@ class MobilePlaybackControls extends StatelessWidget {
             ),
           ),
           onPressed: onPlayPause,
-        ),
+        ).keepTooltipLabel(),
         IconButton(
           tooltip: tr('taskbar_next'),
           icon: const Icon(
@@ -90,7 +91,7 @@ class MobilePlaybackControls extends StatelessWidget {
             size: 28,
           ),
           onPressed: onNext,
-        ),
+        ).keepTooltipLabel(),
         IconButton(
           key: const ValueKey('mobile_repeat'),
           tooltip: tr(switch (loopMode) {
@@ -105,7 +106,7 @@ class MobilePlaybackControls extends StatelessWidget {
             size: 24,
           ),
           onPressed: onRepeat,
-        ),
+        ).keepTooltipLabel(),
       ],
     ),
   );

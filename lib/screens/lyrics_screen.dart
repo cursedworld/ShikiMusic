@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../globals.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../lyric_timing.dart';
 import '../lyric_timing_proposals.dart';
 import '../lyrics_text_size.dart';
@@ -365,7 +366,7 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
                                     _cancelTiming();
                                     Navigator.pop(context);
                                   },
-                          ),
+                          ).keepTooltipLabel(),
                           const SizedBox(width: 20),
                           Expanded(
                             child: Column(
@@ -410,7 +411,7 @@ class _PresentationOverlayState extends State<PresentationOverlay> {
                                 onPressed: _saving
                                     ? null
                                     : () => _toggleTiming(timing),
-                              ),
+                              ).keepTooltipLabel(),
                             ),
                           ],
                         ],

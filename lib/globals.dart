@@ -48,6 +48,7 @@ ValueNotifier<bool> vinylRotationNotifier = ValueNotifier(true);
 ValueNotifier<String?> customBackgroundNotifier = ValueNotifier(null);
 final backgroundDimmingNotifier = ValueNotifier(defaultBackgroundDimming);
 final compactTrackListNotifier = ValueNotifier(false);
+final hideTooltipsNotifier = ValueNotifier(false);
 final lyricsTextSizeNotifier = ValueNotifier(LyricsTextSize.normal);
 final lyricsBackgroundBlurNotifier = ValueNotifier(defaultLyricsBackgroundBlur);
 const compactTrackRowGap = 2.0;

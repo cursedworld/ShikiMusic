@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../globals.dart' show languageNotifier;
 import '../localization.dart';
+import 'tooltip_labels.dart';
 import '../lyric_timing.dart';
 import '../lyric_timing_proposals.dart';
 
@@ -208,7 +209,7 @@ class LyricTimingControls extends StatelessWidget {
                       onPressed: saving ? null : onPropose,
                       child: Text(tr('lyric_timing_propose')),
                     ),
-                  ),
+                  ).keepTooltipLabel(),
                 ),
             ],
           ],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../local_music_import.dart';
 import '../localization.dart';
+import 'tooltip_labels.dart';
 
 class LocalMusicImportDialog extends StatefulWidget {
   const LocalMusicImportDialog({
@@ -242,14 +243,14 @@ class LocalMusicIndicator extends StatelessWidget {
           color: Colors.white54,
           size: 20,
         ),
-      );
+      ).keepTooltipLabel();
     }
     if (!available && onMissing != null) {
       return IconButton(
         tooltip: tr('local_import_missing'),
         onPressed: onMissing,
         icon: const Icon(Icons.error_outline, color: Colors.white54, size: 21),
-      );
+      ).keepTooltipLabel();
     }
     return Tooltip(
       message: tr(available ? 'local_import_owned' : 'local_import_missing'),
@@ -261,6 +262,6 @@ class LocalMusicIndicator extends StatelessWidget {
           size: 20,
         ),
       ),
-    );
+    ).keepTooltipLabel();
   }
 }

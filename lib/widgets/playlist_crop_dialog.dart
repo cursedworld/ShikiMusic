@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../globals.dart';
 import '../localization.dart';
+import 'tooltip_labels.dart';
 import '../playlist_artwork.dart';
 
 Future<CroppedPlaylistArtwork?> showPlaylistCropDialog(
@@ -251,7 +252,7 @@ class _PlaylistCropDialogState extends State<PlaylistCropDialog> {
                         Icons.restart_alt,
                         color: Colors.white70,
                       ),
-                    ),
+                    ).keepTooltipLabel(),
                   ],
                 ),
               ] else if (_error == null)

@@ -76,10 +76,12 @@ void main() {
     bool hasTrack = true,
     bool playing = false,
     bool favorite = false,
+    bool hideTooltips = false,
   }) => controls.update(
     hasTrack: hasTrack,
     playing: playing,
     favorite: favorite,
+    hideTooltips: hideTooltips,
     favoriteTip: favorite ? 'Remove favorite' : 'Add favorite',
     previousTip: 'Previous',
     playPauseTip: playing ? 'Pause' : 'Play',
@@ -132,6 +134,33 @@ void main() {
     expect(updates[1].arguments['playPauseTip'], 'Pause');
     expect(updates[2].arguments['favorite'], isTrue);
     expect(updates.last.arguments['playPauseTip'], 'Play');
+  });
+
+  test('clearing the thumbnail tooltips keeps the four actions', () async {
+    const tips = ['favoriteTip', 'previousTip', 'playPauseTip', 'nextTip'];
+    await state(playing: true);
+    expect(tips.map((key) => updates.single.arguments[key]), [
+      'Add favorite',
+      'Previous',
+      'Pause',
+      'Next',
+    ]);
+    await state(playing: true, hideTooltips: true);
+    final hidden = updates.last.arguments as Map;
+    expect(tips.map((key) => hidden[key]), everyElement(isEmpty));
+    expect(hidden['hasTrack'], isTrue);
+    expect(hidden['playing'], isTrue);
+    for (final action in ['favorite', 'previous', 'toggle', 'next']) {
+      await click(action);
+    }
+    expect(actions, ['favorite', 'previous', 'toggle', 'next']);
+    await state(playing: false, favorite: true);
+    expect(tips.map((key) => updates.last.arguments[key]), [
+      'Remove favorite',
+      'Previous',
+      'Play',
+      'Next',
+    ]);
   });
 
   test(

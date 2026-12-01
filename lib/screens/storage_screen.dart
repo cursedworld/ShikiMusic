@@ -4,6 +4,7 @@ import '../disposable_cache.dart';
 import '../full_clip_cache.dart';
 import '../globals.dart' show languageNotifier;
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 
 class StorageScreen extends StatefulWidget {
   const StorageScreen({
@@ -149,6 +150,7 @@ class _StorageScreenState extends State<StorageScreen> {
     backgroundColor: _background,
     appBar: AppBar(
       title: Text(tr('storage')),
+      leading: labeledRouteBackButton(context),
       backgroundColor: _background,
       foregroundColor: _text,
     ),

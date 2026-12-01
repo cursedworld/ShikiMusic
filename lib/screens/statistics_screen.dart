@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../globals.dart';
 import '../listening_statistics.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../statistics_artwork.dart';
 import '../statistics_playlist.dart';
 import '../widgets/playlist_name_dialog.dart';
@@ -289,6 +290,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         foregroundColor: _text,
         surfaceTintColor: Colors.transparent,
         title: Text(tr('stats_music')),
+        leading: labeledRouteBackButton(context),
         actions: [
           IconButton(
             tooltip: tr('stats_refresh'),
@@ -296,7 +298,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 ? null
                 : () => _load(refresh: true),
             icon: const Icon(Icons.refresh),
-          ),
+          ).keepTooltipLabel(),
         ],
       ),
       body: SafeArea(
@@ -379,7 +381,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                                         ],
                                       ),
                                     ),
-                                  ),
+                                  ).keepTooltipLabel(),
                                 ),
                                 if (_loading || _transferring)
                                   LinearProgressIndicator(
@@ -518,7 +520,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                                               ],
                                             ),
                                           ),
-                                        ),
+                                        ).keepTooltipLabel(),
                                       ),
                                       if (!_showArtists &&
                                           widget.onCreatePlaylist != null)

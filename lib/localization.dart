@@ -813,6 +813,16 @@ const Map<String, Map<String, String>> _translations = {
   // ── Settings ──
   'settings_title': {'ru': 'Настройки', 'en': 'Settings', 'ja': '設定'},
   'settings_appearance': {'ru': 'Внешний вид', 'en': 'Appearance', 'ja': '外観'},
+  'settings_hide_tooltips': {
+    'ru': 'Скрывать подсказки',
+    'en': 'Hide tooltips',
+    'ja': 'ツールチップを非表示',
+  },
+  'settings_tooltips_save_failed': {
+    'ru': 'Не удалось сохранить настройку подсказок.',
+    'en': 'Could not save the tooltip setting.',
+    'ja': 'ツールチップの設定を保存できませんでした。',
+  },
   'settings_track_list_density': {
     'ru': 'Вид списка треков',
     'en': 'Track list spacing',
@@ -1366,6 +1376,43 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Search failed',
     'ja': '検索失敗',
   },
+  'search_youtube_results': {
+    'ru': 'Поиск на YouTube',
+    'en': 'YouTube results',
+    'ja': 'YouTubeの検索結果',
+  },
+  'search_youtube_choose': {
+    'ru': 'Выбери версию, чтобы добавить её в библиотеку.',
+    'en': 'Pick a version to add to your library.',
+    'ja': 'ライブラリに追加するバージョンを選んでください。',
+  },
+  'search_youtube_empty': {
+    'ru': 'На YouTube ничего не нашлось. Попробуй уточнить запрос.',
+    'en': 'No results on YouTube. Try a different search.',
+    'ja': 'YouTubeで見つかりませんでした。検索語を変えてみてください。',
+  },
+  'search_youtube_update_server': {
+    'ru':
+        'Для поиска по названию обнови сервер ShikiMusic. По ссылке можно добавить трек и сейчас.',
+    'en':
+        'Update the ShikiMusic server to search by title. You can still add tracks by link.',
+    'ja': '曲名で検索するにはShikiMusicのサーバーを更新してください。リンクからは今も追加できます。',
+  },
+  'search_youtube_bad_query': {
+    'ru': 'Попробуй указать только название трека и исполнителя.',
+    'en': 'Try searching with just the title and artist.',
+    'ja': '曲名とアーティスト名だけで検索してみてください。',
+  },
+  'search_youtube_busy': {
+    'ru': 'Сервер занят. Попробуй поискать чуть позже.',
+    'en': 'The server is busy. Try again in a moment.',
+    'ja': 'サーバーが混み合っています。少し待ってからもう一度お試しください。',
+  },
+  'search_youtube_unavailable': {
+    'ru': 'Поиск на YouTube сейчас недоступен. Попробуй позже.',
+    'en': 'YouTube search is unavailable. Try again later.',
+    'ja': 'YouTubeで検索できませんでした。時間をおいてもう一度お試しください。',
+  },
   'invalid_track': {
     'ru': 'Некорректные данные трека',
     'en': 'Invalid track information',
@@ -1607,9 +1654,9 @@ const Map<String, Map<String, String>> _translations = {
   },
   'no_data': {'ru': 'Нет данных', 'en': 'No data', 'ja': 'データなし'},
   'search_online': {
-    'ru': 'Искать в интернете',
-    'en': 'Search online',
-    'ja': 'ウェブで検索',
+    'ru': 'Найти на YouTube',
+    'en': 'Search YouTube',
+    'ja': 'YouTubeで検索',
   },
   'shuffle_on_tooltip': {
     'ru': 'Выключить перемешивание',

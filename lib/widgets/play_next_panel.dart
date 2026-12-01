@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../localization.dart';
+import 'tooltip_labels.dart';
 import '../playback_order.dart';
 import '../track_details.dart';
 
@@ -69,7 +70,7 @@ class PlayNextPanel extends StatelessWidget {
                     icon: const Icon(Icons.close_rounded),
                     tooltip: tr('close'),
                     onPressed: () => Navigator.pop(context),
-                  ),
+                  ).keepTooltipLabel(),
                 ],
               ),
               if (playing != null)
@@ -154,7 +155,7 @@ class PlayNextPanel extends StatelessWidget {
                                     ),
                                     tooltip: tr('play_next_remove'),
                                     onPressed: () => onRemove(entry.slot),
-                                  ),
+                                  ).keepTooltipLabel(),
                           );
                         },
                       ),
@@ -265,6 +266,6 @@ class TrackPlayNextMenu extends StatelessWidget {
         for (final playlist in playlists.entries)
           entry(playlist.key, playlist.value),
       ],
-    );
+    ).keepTooltipLabel();
   }
 }

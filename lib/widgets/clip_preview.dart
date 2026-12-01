@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../localization.dart';
+import 'tooltip_labels.dart';
 import '../player_shortcuts.dart';
 
 /// Draws one video surface. Playback owns the controller and quality changes.
@@ -111,7 +112,7 @@ class _ClipPreviewState extends State<ClipPreview> {
                         color: Colors.white,
                       ),
                       onPressed: _open,
-                    ),
+                    ).keepTooltipLabel(),
                   ),
                 ),
               ),

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../library_transfer.dart';
 import '../listening_statistics.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../statistics_store.dart';
 
 class LibraryTransferScreen extends StatefulWidget {
@@ -130,6 +131,7 @@ class _LibraryTransferScreenState extends State<LibraryTransferScreen> {
       backgroundColor: const Color(0xFF161416),
       appBar: AppBar(
         title: Text(tr('transfer_title')),
+        leading: labeledRouteBackButton(context),
         backgroundColor: const Color(0xFF161416),
       ),
       body: Center(

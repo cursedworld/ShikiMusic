@@ -61,6 +61,7 @@ void main() {
       'replayGainEnabled': true,
       'backgroundDimming': 38,
       'compactTrackList': true,
+      'hideTooltips': true,
       'lyricsTextSize': 'large',
       'lyricsBackgroundBlur': 0,
       'discordPresenceEnabled': false,
@@ -102,6 +103,7 @@ void main() {
       expect(settings['replayGainEnabled'], isTrue);
       expect(settings['backgroundDimming'], 38);
       expect(settings['compactTrackList'], isTrue);
+      expect(settings['hideTooltips'], isTrue);
       expect(settings['lyricsTextSize'], 'large');
       expect(settings['lyricsBackgroundBlur'], 0);
       expect(settings['discordPresenceEnabled'], isFalse);

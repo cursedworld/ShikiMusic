@@ -16,6 +16,7 @@ import '../downloaded_only.dart';
 import '../edit_proposal_outbox.dart';
 import '../globals.dart';
 import '../localization.dart';
+import '../widgets/tooltip_labels.dart';
 import '../listening_statistics.dart';
 import '../lyrics_background_blur.dart';
 import '../lyrics_text_size.dart';
@@ -205,6 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         customBackgroundNotifier.value = availableBackground;
         backgroundDimmingNotifier.value = _backgroundDimming;
         compactTrackListNotifier.value = data['compactTrackList'] == true;
+        hideTooltipsNotifier.value = data['hideTooltips'] == true;
         lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(
           data['lyricsTextSize'],
         );
@@ -251,6 +253,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'customBackground': customBackgroundNotifier.value,
       'backgroundDimming': backgroundDimming ?? _backgroundDimming,
       'compactTrackList': compactTrackListNotifier.value,
+      'hideTooltips': hideTooltipsNotifier.value,
       'lyricsTextSize': lyricsTextSizeNotifier.value.name,
       'lyricsBackgroundBlur': lyricsBackgroundBlurNotifier.value,
       'accentColor': _selectedColorKey == 'custom'
@@ -377,7 +380,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   size: 18,
                                   color: _muted,
                                 ),
-                              ),
+                              ).keepTooltipLabel(),
                       ),
                       _row(
                         key: const ValueKey('settings_background_dimming'),
@@ -410,6 +413,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             _saveSettings();
                           },
                         ),
+                      _toggle(
+                        key: const ValueKey('hide_tooltips_switch'),
+                        title: tr('settings_hide_tooltips'),
+                        value: hideTooltipsNotifier.value,
+                        onChanged: _setHideTooltips,
+                      ),
                       _row(
                         key: const ValueKey('settings_language'),
                         title: tr('language'),
@@ -741,25 +750,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _toggle({
     required Key key,
     required String title,
-    required String hint,
+    String? hint,
     required bool value,
     required ValueChanged<bool>? onChanged,
   }) => SwitchListTile(
     key: key,
     contentPadding: EdgeInsets.zero,
     title: Text(title, style: const TextStyle(color: _text, fontSize: 15)),
-    subtitle: Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        hint,
-        style: const TextStyle(color: _muted, fontSize: 12, height: 1.4),
-      ),
-    ),
+    subtitle: hint == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              hint,
+              style: const TextStyle(color: _muted, fontSize: 12, height: 1.4),
+            ),
+          ),
     value: value,
     activeThumbColor: accentColorNotifier.value,
     activeTrackColor: accentColorNotifier.value.withValues(alpha: 0.3),
     onChanged: _settingsReady ? onChanged : null,
   );
+
+  Future<void> _setHideTooltips(bool hidden) async {
+    setState(() => hideTooltipsNotifier.value = hidden);
+    if (!await _saveSettings() &&
+        mounted &&
+        hideTooltipsNotifier.value == hidden) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('settings_tooltips_save_failed'))),
+      );
+    }
+  }
 
   Future<void> _changeDiscordPrivacy({bool? enabled, bool? hideOnPause}) async {
     final current = discordPrivacyNotifier.value;

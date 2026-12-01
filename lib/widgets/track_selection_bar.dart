@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../localization.dart';
+import 'tooltip_labels.dart';
 
 /// A small transparent mode indicator, not an opaque replacement background.
 class TrackSelectionBar extends StatelessWidget {
@@ -46,7 +47,7 @@ class TrackSelectionBar extends StatelessWidget {
               color: Colors.white70,
               size: 20,
             ),
-          ),
+          ).keepTooltipLabel(),
         if (playlists.isNotEmpty && onPlaylistSelected != null)
           PopupMenuButton<int>(
             key: const ValueKey('selection_playlist'),
@@ -61,14 +62,14 @@ class TrackSelectionBar extends StatelessWidget {
               for (final entry in playlists.entries)
                 PopupMenuItem(value: entry.key, child: Text(entry.value)),
             ],
-          ),
+          ).keepTooltipLabel(),
         if (onPlay != null)
           IconButton(
             key: const ValueKey('play_track_selection'),
             tooltip: tr('play_selected_tracks'),
             onPressed: onPlay,
             icon: const Icon(Icons.play_arrow, color: Colors.white70, size: 20),
-          ),
+          ).keepTooltipLabel(),
         if (onPlayNext != null)
           IconButton(
             key: const ValueKey('play_selection_next'),
@@ -80,13 +81,13 @@ class TrackSelectionBar extends StatelessWidget {
               color: Colors.white70,
               size: 21,
             ),
-          ),
+          ).keepTooltipLabel(),
         IconButton(
           key: const ValueKey('clear_track_selection'),
           tooltip: tr('clear_track_selection'),
           onPressed: onClear,
           icon: const Icon(Icons.close, color: Colors.white54, size: 18),
-        ),
+        ).keepTooltipLabel(),
       ],
     ),
   );
