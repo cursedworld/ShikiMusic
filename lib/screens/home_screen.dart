@@ -209,7 +209,7 @@ class MainAppScreen extends StatefulWidget {
 }
 
 class MainAppScreenState extends State<MainAppScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   late PlaybackDeck _audioDeck;
   AudioPlayer get audioPlayer => _audioDeck.player;
   TrackFade get _trackFade => _audioDeck.fade;
@@ -583,10 +583,6 @@ class MainAppScreenState extends State<MainAppScreen>
   // ignore: unused_field
   int _syncTicks = 0;
 
-  // ── Vinyl rotation animation (desktop) ───────────────────────────────────
-  AnimationController? _vinylController;
-  bool _vinylUserStopped = false;
-
   VideoPlayerController? _videoController;
   final _visibleClip = ValueNotifier<VideoPlayerController?>(null);
   final _expandedClipUnavailable = ValueNotifier(false);
@@ -707,8 +703,6 @@ class MainAppScreenState extends State<MainAppScreen>
       WidgetsBinding.instance.lifecycleState,
     );
 
-    // React to vinyl rotation toggle changes from Settings
-    vinylRotationNotifier.addListener(_onVinylRotationChanged);
     if (isDesktop && !PerformanceFrameMonitor.enabled) {
       _discordPresence = DiscordPresencePublisher(
         canPublish: _canPublishDiscord,
@@ -758,13 +752,6 @@ class MainAppScreenState extends State<MainAppScreen>
       languageNotifier.addListener(_syncTaskbarControls);
       hideTooltipsNotifier.addListener(_syncTaskbarControls);
       _syncTaskbarControls();
-    }
-
-    if (supportsVinylRotation) {
-      _vinylController = AnimationController(
-        duration: const Duration(seconds: 10),
-        vsync: this,
-      );
     }
 
     if (PerformanceFrameMonitor.enabled) {
@@ -891,7 +878,6 @@ class MainAppScreenState extends State<MainAppScreen>
     _videoReleaseTimer?.cancel();
     _videoTrackSwitchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    vinylRotationNotifier.removeListener(_onVinylRotationChanged);
     discordPrivacyNotifier.removeListener(_onDiscordSettingChanged);
     discordShowGitHubButtonNotifier.removeListener(_onDiscordSettingChanged);
     discordLyricsStatusNotifier.removeListener(_onDiscordSettingChanged);
@@ -938,7 +924,6 @@ class MainAppScreenState extends State<MainAppScreen>
     unawaited(_linuxMediaSession?.close());
     fullDurationNotifier.dispose();
     currentPositionNotifier.dispose();
-    _vinylController?.dispose();
     _artistLibraryChanges.dispose();
 
     if (_discordPresence != null) {
@@ -966,9 +951,6 @@ class MainAppScreenState extends State<MainAppScreen>
     if (state == AppLifecycleState.resumed || restoredWithoutActivation) {
       _videoLifecycleVisible = true;
       _updateCatalogActivity();
-      if (isPlaying && vinylRotationNotifier.value && !_vinylUserStopped) {
-        _vinylController?.repeat();
-      }
       _reconcileVideoVisibility();
       return;
     }
@@ -985,7 +967,6 @@ class MainAppScreenState extends State<MainAppScreen>
     if (!wasVisible && state != AppLifecycleState.detached) {
       return;
     }
-    _vinylController?.stop();
     _reconcileVideoVisibility(
       releaseImmediately: state == AppLifecycleState.detached,
     );
@@ -1978,22 +1959,6 @@ class MainAppScreenState extends State<MainAppScreen>
     }
   }
 
-  /// Centralized setter for [isPlaying] that also drives the vinyl animation
-  /// and syncs the global [isPlayingNotifier].
-  /// React when the user toggles vinyl rotation from Settings.
-  void _onVinylRotationChanged() {
-    final controller = _vinylController;
-    if (controller == null) return;
-    final enabled = vinylRotationNotifier.value;
-    if (!enabled) {
-      controller.stop();
-      controller.value = 0.0;
-      _vinylUserStopped = true;
-    } else if (isPlaying && !_vinylUserStopped && _videoLifecycleVisible) {
-      controller.repeat();
-    }
-  }
-
   void _onDiscordSettingChanged() {
     updateRPC(force: true);
   }
@@ -2068,15 +2033,6 @@ class MainAppScreenState extends State<MainAppScreen>
       updateRPC(force: true);
     }
     _updateCatalogActivity();
-    if (value &&
-        !_vinylUserStopped &&
-        vinylRotationNotifier.value &&
-        _videoLifecycleVisible) {
-      _vinylController?.repeat();
-    } else if (!value || !vinylRotationNotifier.value) {
-      _vinylController?.stop();
-      if (!vinylRotationNotifier.value) _vinylController?.value = 0.0;
-    }
     // Wakelock: keep CPU alive while playing on mobile
     if (!isDesktop) {
       if (value) {
@@ -8077,14 +8033,13 @@ class MainAppScreenState extends State<MainAppScreen>
         playVideoClipNotifier.value &&
         (_expandedClipTrack == trackId ||
             (_videoTrackId == trackId && _isVideoInitialized));
-    final turns = _vinylController ?? const AlwaysStoppedAnimation(0.0);
     final cover = Builder(
       builder: (context) => Image(
         image: coverThumbnail(context, getPictureProvider(track), 240),
         fit: BoxFit.cover,
       ),
     );
-    final disc = Container(
+    final artwork = Container(
       width: 240,
       height: 240,
       decoration: BoxDecoration(
@@ -8105,53 +8060,13 @@ class MainAppScreenState extends State<MainAppScreen>
                 controller: _visibleClip,
                 canRestore: canRestore,
                 unavailable: _expandedClipUnavailable,
-                mediaTurns: canRestore ? turns : null,
-                cover: canRestore
-                    ? RotationTransition(turns: turns, child: cover)
-                    : cover,
+                cover: cover,
                 onExpanded: (expanded) => _setClipExpanded(trackId, expanded),
               )
             : cover,
       ),
     );
-    // Leave the original artwork subtree alone unless a static restore
-    // control needs to sit in front of the rotating media.
-    final artwork = RepaintBoundary(
-      child: canRestore ? disc : RotationTransition(turns: turns, child: disc),
-    );
-    if (showClip) return artwork;
-
-    final vinyl = supportsVinylRotation && vinylRotationNotifier.value;
-    // The old spin gestures are for the cover; clicking a clip expands it.
-    return GestureDetector(
-      onTap: vinyl
-          ? () {
-              setState(() {
-                if (_vinylController!.isAnimating) {
-                  _vinylController!.stop();
-                  _vinylUserStopped = true;
-                } else if (isPlaying) {
-                  _vinylController!.repeat();
-                  _vinylUserStopped = false;
-                }
-              });
-            }
-          : null,
-      onDoubleTap: vinyl
-          ? () {
-              _vinylController!.stop();
-              _vinylController!.value = 0.0;
-              _vinylUserStopped = true;
-              setState(() {});
-            }
-          : null,
-      child: MouseRegion(
-        cursor: supportsVinylRotation
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        child: artwork,
-      ),
-    );
+    return RepaintBoundary(child: artwork);
   }
 
   Widget buildDesktopPlayer(BuildContext context) {

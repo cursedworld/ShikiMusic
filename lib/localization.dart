@@ -1116,21 +1116,6 @@ const Map<String, Map<String, String>> _translations = {
   },
   'color_theme': {'ru': 'Цветовая тема', 'en': 'Color Theme', 'ja': 'カラーテーマ'},
   'language': {'ru': 'Язык', 'en': 'Language', 'ja': '言語'},
-  'vinyl_rotation': {
-    'ru': 'Вращение винила',
-    'en': 'Vinyl Rotation',
-    'ja': 'ビニール回転',
-  },
-  'vinyl_rotation_desc': {
-    'ru': 'Анимация обложки',
-    'en': 'Cover Animation',
-    'ja': 'カバーアニメーション',
-  },
-  'vinyl_rotation_hint': {
-    'ru': 'Включает вращение обложки при воспроизведении',
-    'en': 'Spins the cover art while playing',
-    'ja': '再生中にカバーアートを回転させる',
-  },
   'storage': {'ru': 'Хранилище', 'en': 'Storage', 'ja': 'ストレージ'},
   'clear_cache': {'ru': 'Очистить кэш', 'en': 'Clear Cache', 'ja': 'キャッシュを消去'},
   'storage_music': {

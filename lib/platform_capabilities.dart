@@ -17,16 +17,6 @@ bool get supportsDiscordPresence => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-bool vinylRotationSupportedOn(TargetPlatform platform) => switch (platform) {
-  TargetPlatform.windows ||
-  TargetPlatform.linux ||
-  TargetPlatform.macOS => true,
-  _ => false,
-};
-
-bool get supportsVinylRotation =>
-    vinylRotationSupportedOn(defaultTargetPlatform);
-
 bool get isMobilePlatform => !supportsVideoClips;
 
 bool get supportsCompactTrackList =>

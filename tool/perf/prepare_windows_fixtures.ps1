@@ -261,7 +261,6 @@ Write-JsonTemplatePair -Name "app_state" -Value $appState
 $settings = [ordered]@{
   themeColor = "color_red"
   language = "ru"
-  vinylRotation = $false
   playVideoClip = $false
   customBackground = $null
   accentColor = $null

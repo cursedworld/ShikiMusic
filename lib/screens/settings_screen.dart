@@ -117,7 +117,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late String _selectedColorKey;
   String _selectedLang = languageNotifier.value;
-  bool _vinylRotation = vinylRotationNotifier.value;
   bool _playVideoClip = playVideoClipNotifier.value;
   TrackTransitionMode _trackTransitionMode = trackTransitionModeNotifier.value;
   bool _replayGainEnabled = replayGainEnabledNotifier.value;
@@ -185,7 +184,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _selectedColorKey = savedColor as String;
           }
           _selectedLang = data['language'] ?? _selectedLang;
-          _vinylRotation = data['vinylRotation'] ?? true;
           _playVideoClip = data['playVideoClip'] ?? false;
           _trackTransitionMode = TrackTransitionMode.fromSettings(
             data['trackTransitionMode'],
@@ -221,7 +219,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
 
         languageNotifier.value = _selectedLang;
-        vinylRotationNotifier.value = _vinylRotation;
         playVideoClipNotifier.value = _playVideoClip;
         trackTransitionModeNotifier.value = _trackTransitionMode;
         replayGainEnabledNotifier.value = _replayGainEnabled;
@@ -238,7 +235,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final contents = jsonEncode({
       'themeColor': _selectedColorKey,
       'language': _selectedLang,
-      'vinylRotation': _vinylRotation,
       'playVideoClip': _playVideoClip,
       'trackTransitionMode': _trackTransitionMode.name,
       'replayGainEnabled': _replayGainEnabled,
@@ -400,18 +396,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onTap: _settingsReady
                               ? _chooseTrackListDensity
                               : null,
-                        ),
-                      if (supportsVinylRotation)
-                        _toggle(
-                          key: const ValueKey('vinyl_rotation_switch'),
-                          title: tr('vinyl_rotation'),
-                          hint: tr('vinyl_rotation_hint'),
-                          value: _vinylRotation,
-                          onChanged: (value) {
-                            setState(() => _vinylRotation = value);
-                            vinylRotationNotifier.value = value;
-                            _saveSettings();
-                          },
                         ),
                       _toggle(
                         key: const ValueKey('hide_tooltips_switch'),

@@ -56,6 +56,7 @@ void main() {
     await json(source, 'shiki_settings.json', {
       'language': 'en',
       'themeColor': 'color_purple',
+      'vinylRotation': true,
       'smoothTrackTransitions': true,
       'trackTransitionMode': 'crossfade',
       'replayGainEnabled': true,

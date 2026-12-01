@@ -14,7 +14,6 @@ void main() {
   late bool previousGitHub;
   late DiscordPrivacy previousPrivacy;
   late bool previousVideo;
-  late bool previousVinyl;
   late Color previousAccent;
   late String previousLanguage;
   late String? previousBackground;
@@ -30,7 +29,6 @@ void main() {
     previousGitHub = discordShowGitHubButtonNotifier.value;
     previousPrivacy = discordPrivacyNotifier.value;
     previousVideo = playVideoClipNotifier.value;
-    previousVinyl = vinylRotationNotifier.value;
     previousAccent = accentColorNotifier.value;
     previousLanguage = languageNotifier.value;
     previousBackground = customBackgroundNotifier.value;
@@ -46,7 +44,6 @@ void main() {
     discordShowGitHubButtonNotifier.value = previousGitHub;
     discordPrivacyNotifier.value = previousPrivacy;
     playVideoClipNotifier.value = previousVideo;
-    vinylRotationNotifier.value = previousVinyl;
     accentColorNotifier.value = previousAccent;
     languageNotifier.value = previousLanguage;
     customBackgroundNotifier.value = previousBackground;

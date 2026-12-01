@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,9 +12,14 @@ final _scrollView = find.descendant(
   of: _panel,
   matching: find.byType(SingleChildScrollView),
 );
-final _artwork = find.descendant(
-  of: _panel,
-  matching: find.byType(RotationTransition),
+final _artwork = find.ancestor(
+  of: find.descendant(of: _panel, matching: find.byType(ClipOval)),
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is Container &&
+        widget.decoration is BoxDecoration &&
+        (widget.decoration as BoxDecoration).shape == BoxShape.circle,
+  ),
 );
 final _play = find.ancestor(
   of: find.byIcon(Icons.play_circle_fill),
@@ -79,6 +85,33 @@ ScrollPosition _position(WidgetTester tester) => tester
     .position;
 
 void main() {
+  testWidgets('the desktop cover has no rotation or rotation gestures', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await _showPlayer(tester, const Size(1280, 760));
+      expect(tester.getSize(_artwork), const Size.square(240));
+      expect(
+        find.descendant(of: _panel, matching: find.byType(RotationTransition)),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: _artwork,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is GestureDetector &&
+                (widget.onTap != null || widget.onDoubleTap != null),
+          ),
+        ),
+        findsNothing,
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('the desktop transport sits below center in a tall window', (
     tester,
   ) async {

@@ -388,7 +388,6 @@ void _validateJson(
               (value['serverBaseUrl'] is String &&
                   isValidServerBaseUrl(value['serverBaseUrl']))) &&
           [
-            'vinylRotation',
             'playVideoClip',
             'smoothTrackTransitions',
             'replayGainEnabled',

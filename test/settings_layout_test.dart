@@ -57,7 +57,7 @@ void main() {
   late String oldLanguage;
   late String? oldBackground;
   late int oldDimming;
-  late bool oldVinyl, oldVideo, oldGitHub, oldLyrics, oldReplayGain;
+  late bool oldVideo, oldGitHub, oldLyrics, oldReplayGain;
   late TrackTransitionMode oldMode;
   const capture = bool.fromEnvironment('SHIKI_SETTINGS_SCREENSHOT');
   const fontPath = String.fromEnvironment('SHIKI_TEST_FONT');
@@ -85,7 +85,6 @@ void main() {
     oldLanguage = languageNotifier.value;
     oldBackground = customBackgroundNotifier.value;
     oldDimming = backgroundDimmingNotifier.value;
-    oldVinyl = vinylRotationNotifier.value;
     oldVideo = playVideoClipNotifier.value;
     oldGitHub = discordShowGitHubButtonNotifier.value;
     oldLyrics = discordLyricsStatusNotifier.value;
@@ -95,7 +94,6 @@ void main() {
     languageNotifier.value = 'ru';
     customBackgroundNotifier.value = null;
     backgroundDimmingNotifier.value = 65;
-    vinylRotationNotifier.value = false;
     playVideoClipNotifier.value = true;
     discordShowGitHubButtonNotifier.value = false;
     discordLyricsStatusNotifier.value = true;
@@ -107,7 +105,6 @@ void main() {
     languageNotifier.value = oldLanguage;
     customBackgroundNotifier.value = oldBackground;
     backgroundDimmingNotifier.value = oldDimming;
-    vinylRotationNotifier.value = oldVinyl;
     playVideoClipNotifier.value = oldVideo;
     discordShowGitHubButtonNotifier.value = oldGitHub;
     discordLyricsStatusNotifier.value = oldLyrics;
@@ -327,17 +324,6 @@ void main() {
         expect(
           find.descendant(of: fade, matching: find.text('Выкл.')),
           findsOneWidget,
-        );
-        if (platform != TargetPlatform.android) {
-          await tester.scrollUntilVisible(
-            find.byKey(const ValueKey('vinyl_rotation_switch')),
-            200,
-            scrollable: find.byType(Scrollable).first,
-          );
-        }
-        expect(
-          find.byKey(const ValueKey('vinyl_rotation_switch')),
-          platform == TargetPlatform.android ? findsNothing : findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('video_clip_switch')),
@@ -849,7 +835,7 @@ void main() {
   });
 
   testWidgets(
-    'palette persists a new color without resetting other loaded settings',
+    'saving a new color drops the retired rotation option and keeps other settings',
     (tester) async {
       final file = File('${directory.path}/shiki_settings.json');
       file.writeAsStringSync(
@@ -887,7 +873,7 @@ void main() {
       expect(saved['playVideoClip'], isTrue);
       expect(saved['smoothTrackTransitions'], isTrue);
       expect(saved['trackTransitionMode'], 'crossfade');
-      expect(saved['vinylRotation'], isFalse);
+      expect(saved, isNot(contains('vinylRotation')));
       expect(saved['discordShowGitHubButton'], isFalse);
       expect(saved['discordLyricsStatus'], isTrue);
       expect(saved['backgroundDimming'], 42);
@@ -926,11 +912,12 @@ void main() {
       await show(tester, height: 1600, storageBuilder: (_) => const SizedBox());
       await drive(tester, () => editable(tester));
       Finder setting(String key) => find.byKey(ValueKey(key));
+      expect(setting('vinyl_rotation_switch'), findsNothing);
       final rows = [
         find.text('Внешний вид'),
         setting('settings_background_dimming'),
         setting('track_list_density'),
-        setting('vinyl_rotation_switch'),
+        setting('hide_tooltips_switch'),
         find.text('Воспроизведение'),
         setting('track_transition_setting'),
         setting('video_clip_switch'),

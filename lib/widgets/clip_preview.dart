@@ -17,7 +17,6 @@ class ClipPreview extends StatefulWidget {
     required this.onExpanded,
     this.canRestore = false,
     this.unavailable,
-    this.mediaTurns,
   });
 
   final ValueListenable<VideoPlayerController?> controller;
@@ -25,7 +24,6 @@ class ClipPreview extends StatefulWidget {
   final ValueChanged<bool> onExpanded;
   final bool canRestore;
   final ValueListenable<bool>? unavailable;
-  final Animation<double>? mediaTurns;
 
   @override
   State<ClipPreview> createState() => _ClipPreviewState();
@@ -127,15 +125,11 @@ class _ClipPreviewState extends State<ClipPreview> {
           child: VideoPlayer(controller),
         ),
       );
-      final turns = widget.mediaTurns;
       return PlaybackShortcutScope(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (turns == null)
-              video
-            else
-              RotationTransition(turns: turns, child: video),
+            video,
             Material(
               type: MaterialType.transparency,
               child: Semantics(

@@ -125,9 +125,6 @@ Future<void> _loadSavedSettings() async {
       // Restore language
       languageNotifier.value = data['language'] ?? 'ru';
 
-      // Restore vinyl rotation setting
-      vinylRotationNotifier.value = data['vinylRotation'] ?? true;
-
       // Restore video clip setting
       playVideoClipNotifier.value = data['playVideoClip'] ?? false;
       trackTransitionModeNotifier.value = TrackTransitionMode.fromSettings(

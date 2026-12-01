@@ -44,7 +44,6 @@ ValueNotifier<Color> accentColorNotifier = ValueNotifier(
   const Color(0xFFFF5252),
 );
 ValueNotifier<String> languageNotifier = ValueNotifier('ru');
-ValueNotifier<bool> vinylRotationNotifier = ValueNotifier(true);
 ValueNotifier<String?> customBackgroundNotifier = ValueNotifier(null);
 final backgroundDimmingNotifier = ValueNotifier(defaultBackgroundDimming);
 final compactTrackListNotifier = ValueNotifier(false);

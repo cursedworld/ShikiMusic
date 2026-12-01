@@ -58,7 +58,6 @@ void main() {
       final previousTrack = activeTrackNotifier.value;
       final previousLanguage = languageNotifier.value;
       final previousClips = playVideoClipNotifier.value;
-      final previousVinyl = vinylRotationNotifier.value;
       final previousPlaying = isPlayingNotifier.value;
       final root = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('shiki-only-downloaded-'),
@@ -140,7 +139,6 @@ void main() {
         activeTrackNotifier.value = previousTrack;
         languageNotifier.value = previousLanguage;
         playVideoClipNotifier.value = previousClips;
-        vinylRotationNotifier.value = previousVinyl;
         isPlayingNotifier.value = previousPlaying;
         final deadline = DateTime.now().add(const Duration(seconds: 2));
         while (true) {
@@ -162,7 +160,6 @@ void main() {
       );
       languageNotifier.value = 'ru';
       playVideoClipNotifier.value = false;
-      vinylRotationNotifier.value = false;
 
       final messenger = tester.binding.defaultBinaryMessenger;
       void mock(
