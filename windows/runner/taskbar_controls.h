@@ -18,25 +18,32 @@ class TaskbarControls {
   TaskbarControls(HWND window, flutter::BinaryMessenger* messenger);
   ~TaskbarControls();
   bool HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
-  bool ready() const { return added_; }
+  bool ready() const { return preview_window_ || main_buttons_added_; }
 
  private:
+  static LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message,
+                                            WPARAM wparam, LPARAM lparam);
   void ConnectTaskbar();
   void UpdateButtons();
+  bool SetButtons(HWND target, bool added);
   void UpdatePreview(const flutter::EncodableMap* values);
-  bool SetCustomThumbnail(bool enabled);
-  void SendThumbnail(int max_width, int max_height);
+  void RefreshPreview();
+  bool CreatePreviewWindow();
+  void DestroyPreviewWindow();
+  void SendThumbnail(HWND target, int max_width, int max_height);
   void CreateIcons();
   void DestroyIcons();
 
   HWND window_;
   UINT created_message_;
-  ITaskbarList3* taskbar_ = nullptr;
-  bool added_ = false;
+  ITaskbarList4* taskbar_ = nullptr;
+  HWND preview_window_ = nullptr;
+  bool main_buttons_added_ = false;
   bool has_track_ = false;
   bool playing_ = false;
   bool favorite_ = false;
-  bool custom_thumbnail_ = false;
+  bool has_preview_ = false;
+  bool preview_unavailable_ = false;
   std::wstring preview_title_;
   std::wstring preview_artist_;
   int artwork_width_ = 0;

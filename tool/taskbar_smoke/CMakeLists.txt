@@ -14,7 +14,7 @@ target_compile_definitions(shiki_taskbar_smoke PRIVATE UNICODE _UNICODE NOMINMAX
 target_include_directories(shiki_taskbar_smoke PRIVATE
   "${ROOT}/windows/runner" "${WRAPPER}/include" "${EPHEMERAL}")
 target_link_libraries(shiki_taskbar_smoke PRIVATE
-  "${EPHEMERAL}/flutter_windows.dll.lib" gdiplus ole32 uuid advapi32)
+  "${EPHEMERAL}/flutter_windows.dll.lib" dwmapi gdiplus ole32 uuid advapi32)
 add_custom_command(TARGET shiki_taskbar_smoke POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EPHEMERAL}/flutter_windows.dll"
     "$<TARGET_FILE_DIR:shiki_taskbar_smoke>"

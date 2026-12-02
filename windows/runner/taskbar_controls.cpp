@@ -22,6 +22,7 @@ constexpr const char* kActions[] = {"favorite", "previous", "toggle", "next"};
 constexpr int kArtworkLimit = 128;
 constexpr int kThumbnailWidth = 240;
 constexpr int kThumbnailHeight = 135;
+constexpr wchar_t kPreviewWindowClass[] = L"ShikiTaskbarPreview";
 
 std::wstring Wide(const std::string& text) {
   const int count = MultiByteToWideChar(CP_UTF8, 0, text.data(),
@@ -201,6 +202,7 @@ TaskbarControls::TaskbarControls(HWND window, flutter::BinaryMessenger* messenge
 
 TaskbarControls::~TaskbarControls() {
   channel_->SetMethodCallHandler(nullptr);
+  DestroyPreviewWindow();
   channel_.reset();
   if (taskbar_) taskbar_->Release();
   DestroyIcons();
@@ -224,7 +226,9 @@ void TaskbarControls::CreateIcons() {
 }
 
 void TaskbarControls::ConnectTaskbar() {
-  added_ = false;
+  DestroyPreviewWindow();
+  main_buttons_added_ = false;
+  preview_unavailable_ = false;
   if (taskbar_) taskbar_->Release();
   taskbar_ = nullptr;
   if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
@@ -234,11 +238,20 @@ void TaskbarControls::ConnectTaskbar() {
     taskbar_ = nullptr;
     return;
   }
-  UpdateButtons();
+  RefreshPreview();
+  if (!preview_window_) UpdateButtons();
 }
 
 void TaskbarControls::UpdateButtons() {
   if (!taskbar_) return;
+  if (preview_window_) {
+    SetButtons(preview_window_, true);
+  } else if (SetButtons(window_, main_buttons_added_)) {
+    main_buttons_added_ = true;
+  }
+}
+
+bool TaskbarControls::SetButtons(HWND target, bool added) {
   THUMBBUTTON buttons[4]{};
   const HICON selected[] = {icons_[favorite_ ? 1 : 0], icons_[2],
                             icons_[playing_ ? 4 : 3], icons_[5]};
@@ -249,41 +262,121 @@ void TaskbarControls::UpdateButtons() {
     buttons[i].dwFlags = has_track_ ? THBF_ENABLED : THBF_DISABLED;
     wcsncpy_s(buttons[i].szTip, tips_[i].c_str(), _TRUNCATE);
   }
-  const HRESULT status = added_
-      ? taskbar_->ThumbBarUpdateButtons(window_, ARRAYSIZE(buttons), buttons)
-      : taskbar_->ThumbBarAddButtons(window_, ARRAYSIZE(buttons), buttons);
-  if (SUCCEEDED(status)) added_ = true;
+  const HRESULT status = added
+      ? taskbar_->ThumbBarUpdateButtons(target, ARRAYSIZE(buttons), buttons)
+      : taskbar_->ThumbBarAddButtons(target, ARRAYSIZE(buttons), buttons);
+  return SUCCEEDED(status);
 }
 
-bool TaskbarControls::SetCustomThumbnail(bool enabled) {
-  if (custom_thumbnail_ == enabled) return true;
-  const BOOL value = enabled ? TRUE : FALSE;
-  // Both attributes are needed to override the shell's window snapshot.
-  // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwmseticonicthumbnail
-  const auto bitmap = DwmSetWindowAttribute(
-      window_, DWMWA_HAS_ICONIC_BITMAP, &value, sizeof(value));
-  const auto force = DwmSetWindowAttribute(
-      window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &value, sizeof(value));
-  if (enabled && (FAILED(bitmap) || FAILED(force))) {
-    const BOOL off = FALSE;
-    DwmSetWindowAttribute(window_, DWMWA_HAS_ICONIC_BITMAP, &off, sizeof(off));
-    DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &off, sizeof(off));
+bool TaskbarControls::CreatePreviewWindow() {
+  // The main HWND must keep its default DWM thumbnail for Alt+Tab. Register a
+  // hidden tool window as the only tab in its taskbar group instead.
+  // https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-registertab
+  const auto instance = GetModuleHandleW(nullptr);
+  WNDCLASSW window_class{};
+  window_class.hInstance = instance;
+  window_class.lpfnWndProc = PreviewWindowProc;
+  window_class.lpszClassName = kPreviewWindowClass;
+  window_class.hIcon = reinterpret_cast<HICON>(
+      GetClassLongPtrW(window_, GCLP_HICON));
+  if (!RegisterClassW(&window_class) &&
+      GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+
+  wchar_t title[256]{};
+  GetWindowTextW(window_, title, ARRAYSIZE(title));
+  const HWND preview = CreateWindowExW(
+      WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kPreviewWindowClass, title,
+      WS_POPUP | WS_CAPTION | WS_SYSMENU, -32000, -32000, 1, 1,
+      nullptr, nullptr, instance, this);
+  if (!preview) return false;
+
+  const BOOL iconic = TRUE;
+  if (FAILED(DwmSetWindowAttribute(preview, DWMWA_HAS_ICONIC_BITMAP,
+                                   &iconic, sizeof(iconic))) ||
+      FAILED(DwmSetWindowAttribute(preview, DWMWA_FORCE_ICONIC_REPRESENTATION,
+                                   &iconic, sizeof(iconic))) ||
+      FAILED(taskbar_->RegisterTab(preview, window_))) {
+    DestroyWindow(preview);
     return false;
   }
-  custom_thumbnail_ = enabled;
+  preview_window_ = preview;
+  // Large taskbar Peek uses the main window; only the small card is custom.
+  // https://learn.microsoft.com/windows/win32/api/shobjidl_core/ne-shobjidl_core-stpflag
+  if (FAILED(taskbar_->SetTabProperties(preview, STPF_USEAPPPEEKALWAYS)) ||
+      FAILED(taskbar_->SetTabOrder(preview, nullptr)) ||
+      !SetButtons(preview, false)) {
+    DestroyPreviewWindow();
+    return false;
+  }
+  taskbar_->SetTabActive(preview, window_, 0);
   return true;
+}
+
+void TaskbarControls::DestroyPreviewWindow() {
+  const HWND preview = std::exchange(preview_window_, nullptr);
+  if (!preview) return;
+  SetWindowLongPtrW(preview, GWLP_USERDATA, 0);
+  if (taskbar_) taskbar_->UnregisterTab(preview);
+  DestroyWindow(preview);
+}
+
+LRESULT CALLBACK TaskbarControls::PreviewWindowProc(
+    HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_NCCREATE) {
+    const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+    SetWindowLongPtrW(window, GWLP_USERDATA,
+                      reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+  }
+  auto* controls = reinterpret_cast<TaskbarControls*>(
+      GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (controls) {
+    switch (message) {
+      case WM_DWMSENDICONICTHUMBNAIL:
+        controls->SendThumbnail(window, HIWORD(lparam), LOWORD(lparam));
+        return 0;
+      case WM_COMMAND:
+        if (controls->HandleMessage(message, wparam, lparam)) return 0;
+        break;
+      case WM_ACTIVATE:
+        if (LOWORD(wparam) != WA_INACTIVE) {
+          if (IsIconic(controls->window_)) ShowWindow(controls->window_, SW_RESTORE);
+          SetForegroundWindow(controls->window_);
+        }
+        return 0;
+      case WM_SYSCOMMAND:
+      case WM_CLOSE:
+        PostMessageW(controls->window_, message, wparam, lparam);
+        return 0;
+    }
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+void TaskbarControls::RefreshPreview() {
+  if (!taskbar_) return;
+  if (!has_preview_) {
+    if (preview_window_) {
+      DestroyPreviewWindow();
+      UpdateButtons();
+    }
+    return;
+  }
+  if (!preview_window_ && !preview_unavailable_) {
+    // If Explorer rejects the card, keep the regular preview and its buttons.
+    preview_unavailable_ = !CreatePreviewWindow();
+  }
+  // Ask for fresh pixels only on track changes, not on playback progress.
+  if (preview_window_) DwmInvalidateIconicBitmaps(preview_window_);
 }
 
 void TaskbarControls::UpdatePreview(const flutter::EncodableMap* values) {
   artwork_bgra_.clear();
   artwork_width_ = artwork_height_ = 0;
-  if (!values || !graphics_token_) {
+  has_preview_ = values && graphics_token_;
+  if (!has_preview_) {
     preview_title_.clear();
     preview_artist_.clear();
-    if (custom_thumbnail_) {
-      SetCustomThumbnail(false);
-      DwmInvalidateIconicBitmaps(window_);
-    }
+    RefreshPreview();
     return;
   }
   preview_title_ = Text(*values, "title");
@@ -301,12 +394,10 @@ void TaskbarControls::UpdatePreview(const flutter::EncodableMap* values) {
       std::swap(artwork_bgra_[i], artwork_bgra_[i + 2]);
     }
   }
-  // The shell requests new pixels only as needed, not on playback progress.
-  // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwminvalidateiconicbitmaps
-  if (SetCustomThumbnail(true)) DwmInvalidateIconicBitmaps(window_);
+  RefreshPreview();
 }
 
-void TaskbarControls::SendThumbnail(int max_width, int max_height) {
+void TaskbarControls::SendThumbnail(HWND target, int max_width, int max_height) {
   const int width = std::min({max_width, max_height * 16 / 9, kThumbnailWidth * 2});
   const int height = width * 9 / 16;
   if (width <= 0 || height <= 0) return;
@@ -332,15 +423,11 @@ void TaskbarControls::SendThumbnail(int max_width, int max_height) {
     DrawTrackThumbnail(graphics, preview_title_, preview_artist_,
                        artwork_width_, artwork_height_, artwork_bgra_.data());
   }
-  DwmSetIconicThumbnail(window_, handle, 0);
+  DwmSetIconicThumbnail(target, handle, 0);
   DeleteObject(handle);  // DWM keeps its own copy.
 }
 
 bool TaskbarControls::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
-  if (message == WM_DWMSENDICONICTHUMBNAIL && custom_thumbnail_) {
-    SendThumbnail(HIWORD(lparam), LOWORD(lparam));
-    return true;
-  }
   if (created_message_ != 0 && message == created_message_) {
     // Explorer may have restarted; create a fresh COM connection and toolbar.
     ConnectTaskbar();
