@@ -233,12 +233,6 @@ class MyApp extends StatelessWidget {
               navigatorKey: _navigatorKey,
               debugShowCheckedModeBanner: false,
               title: "ShikiMusic",
-              builder: (_, child) => ValueListenableBuilder<bool>(
-                valueListenable: hideTooltipsNotifier,
-                child: child,
-                builder: (_, hidden, child) =>
-                    TooltipVisibility(visible: !hidden, child: child!),
-              ),
               locale: Locale(lang),
               supportedLocales: appSupportedLocales,
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -286,7 +280,12 @@ class MyApp extends StatelessWidget {
                   ),
                 ),
               ),
-              home: const MainAppScreen(),
+              home: ValueListenableBuilder<bool>(
+                valueListenable: hideTooltipsNotifier,
+                child: const MainAppScreen(),
+                builder: (_, hidden, child) =>
+                    TooltipVisibility(visible: !hidden, child: child!),
+              ),
             );
           },
         );

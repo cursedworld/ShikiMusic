@@ -750,7 +750,6 @@ class MainAppScreenState extends State<MainAppScreen>
       activeTrackNotifier.addListener(_syncTaskbarControls);
       isPlayingNotifier.addListener(_syncTaskbarControls);
       languageNotifier.addListener(_syncTaskbarControls);
-      hideTooltipsNotifier.addListener(_syncTaskbarControls);
       _syncTaskbarControls();
     }
 
@@ -846,7 +845,6 @@ class MainAppScreenState extends State<MainAppScreen>
     activeTrackNotifier.removeListener(_syncTaskbarControls);
     isPlayingNotifier.removeListener(_syncTaskbarControls);
     languageNotifier.removeListener(_syncTaskbarControls);
-    hideTooltipsNotifier.removeListener(_syncTaskbarControls);
     _taskbarControls?.dispose();
     unawaited(_statisticsStateSubscription?.cancel());
     unawaited(
@@ -1973,7 +1971,6 @@ class MainAppScreenState extends State<MainAppScreen>
         hasTrack: hasTrack,
         playing: isPlaying,
         favorite: favorite,
-        hideTooltips: hideTooltipsNotifier.value,
         favoriteTip: tr(
           favorite ? 'taskbar_favorite_remove' : 'taskbar_favorite_add',
         ),

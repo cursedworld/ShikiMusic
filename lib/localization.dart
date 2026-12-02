@@ -814,9 +814,9 @@ const Map<String, Map<String, String>> _translations = {
   'settings_title': {'ru': 'Настройки', 'en': 'Settings', 'ja': '設定'},
   'settings_appearance': {'ru': 'Внешний вид', 'en': 'Appearance', 'ja': '外観'},
   'settings_hide_tooltips': {
-    'ru': 'Скрывать подсказки',
-    'en': 'Hide tooltips',
-    'ja': 'ツールチップを非表示',
+    'ru': 'Скрывать подсказки на главном экране',
+    'en': 'Hide tooltips on the main screen',
+    'ja': 'メイン画面のツールチップを非表示',
   },
   'settings_tooltips_save_failed': {
     'ru': 'Не удалось сохранить настройку подсказок.',

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiki/globals.dart';
 import 'package:shiki/listening_statistics.dart';
 import 'package:shiki/localization.dart';
+import 'package:shiki/main.dart';
 import 'package:shiki/screens/settings_screen.dart';
 import 'package:shiki/screens/statistics_screen.dart';
 import 'package:shiki/statistics_store.dart';
@@ -187,6 +188,57 @@ void main() {
     );
     if (settle) await tester.pumpAndSettle();
   }
+
+  testWidgets('today still shows listening time with main tooltips hidden', (
+    tester,
+  ) async {
+    final savedPreference = hideTooltipsNotifier.value;
+    hideTooltipsNotifier.value = true;
+    addTearDown(() => hideTooltipsNotifier.value = savedPreference);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(pathProvider, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+
+    await tester.pumpWidget(const MyApp());
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => StatisticsScreen(statistics: statistics),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final today = DateTime.now();
+    final day = today.day.toString().padLeft(2, '0');
+    final month = today.month.toString().padLeft(2, '0');
+    final label = '$day.$month.${today.year}: 1 мин';
+    final bar = find.byWidgetPredicate(
+      (widget) => widget is Tooltip && widget.message == label,
+    );
+    await tester.scrollUntilVisible(
+      bar,
+      180,
+      scrollable: find.descendant(
+        of: find.byType(StatisticsScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(bar));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(label, findRichText: true), findsOneWidget);
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('initial read hides the incomplete statistics page', (
     tester,

@@ -224,9 +224,9 @@ void main() {
 
   testWidgets('tooltip switch fits in all three languages', (tester) async {
     const labels = {
-      'ru': 'Скрывать подсказки',
-      'en': 'Hide tooltips',
-      'ja': 'ツールチップを非表示',
+      'ru': 'Скрывать подсказки на главном экране',
+      'en': 'Hide tooltips on the main screen',
+      'ja': 'メイン画面のツールチップを非表示',
     };
     final file = File('${directory.path}/shiki_settings.json');
     final row = find.byKey(const ValueKey('hide_tooltips_switch'));

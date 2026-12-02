@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shiki/globals.dart';
@@ -17,7 +19,7 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 
-  testWidgets('tooltips can disappear while their controls stay accessible', (
+  testWidgets('main tooltips can be hidden without hiding settings tooltips', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -72,5 +74,61 @@ void main() {
     await tester.tap(settings);
     await finishAnimation();
     expect(find.byType(SettingsScreen), findsOneWidget);
+
+    final originalBackground = customBackgroundNotifier.value;
+    addTearDown(() => customBackgroundNotifier.value = originalBackground);
+    customBackgroundNotifier.value = 'custom_bg_1.png';
+    await finishAnimation();
+    final removeBackground = find.byKey(
+      const ValueKey('remove_custom_background'),
+    );
+    await mouse.addPointer(location: tester.getCenter(removeBackground));
+    await finishAnimation();
+    expect(
+      find.text(tr('settings_remove_background'), findRichText: true),
+      findsOneWidget,
+    );
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  if (Platform.isWindows) {
+    testWidgets('taskbar captions stay visible with main tooltips hidden', (
+      tester,
+    ) async {
+      final originalPreference = hideTooltipsNotifier.value;
+      hideTooltipsNotifier.value = true;
+      addTearDown(() => hideTooltipsNotifier.value = originalPreference);
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      const taskbar = MethodChannel('shiki/taskbar_controls');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final updates = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(pathProvider, (_) async => null);
+      messenger.setMockMethodCallHandler(taskbar, (call) async {
+        if (call.method == 'update') {
+          updates.add(call.arguments as Map<Object?, Object?>);
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(pathProvider, null);
+        messenger.setMockMethodCallHandler(taskbar, null);
+      });
+
+      await tester.pumpWidget(const MyApp());
+      await tester.pump();
+      final initial = updates.last;
+      expect(initial['favoriteTip'], tr('taskbar_favorite_add'));
+      expect(initial['previousTip'], tr('taskbar_previous'));
+      expect(initial['playPauseTip'], tr('taskbar_play'));
+      expect(initial['nextTip'], tr('taskbar_next'));
+      final count = updates.length;
+      hideTooltipsNotifier.value = false;
+      await tester.pump();
+      hideTooltipsNotifier.value = true;
+      await tester.pump();
+      expect(updates.length, count);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

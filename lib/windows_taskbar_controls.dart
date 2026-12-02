@@ -59,7 +59,6 @@ class WindowsTaskbarControls {
     required String previousTip,
     required String playPauseTip,
     required String nextTip,
-    bool hideTooltips = false,
   }) async {
     if (!_supported || _disposed) return;
     _hasTrack = hasTrack;
@@ -67,10 +66,10 @@ class WindowsTaskbarControls {
       'hasTrack': hasTrack,
       'playing': hasTrack && playing,
       'favorite': hasTrack && favorite,
-      'favoriteTip': hideTooltips ? '' : favoriteTip,
-      'previousTip': hideTooltips ? '' : previousTip,
-      'playPauseTip': hideTooltips ? '' : playPauseTip,
-      'nextTip': hideTooltips ? '' : nextTip,
+      'favoriteTip': favoriteTip,
+      'previousTip': previousTip,
+      'playPauseTip': playPauseTip,
+      'nextTip': nextTip,
     };
     final signature = jsonEncode(state);
     if (signature == _lastState) return;
