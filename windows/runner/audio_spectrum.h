@@ -99,9 +99,11 @@ class AudioSpectrum {
           power_.begin() + edges_[i], power_.begin() + end);
       constexpr float scale = 8.0f / (kWindowSize * kWindowSize);
       const float db = 10.0f * std::log10(power * scale + 1e-12f);
-      const float goal = std::clamp((db + 64.0f) / 52.0f, 0.0f, 1.0f);
+      // Leave room for loud accents without losing quiet notes at low volume.
+      const float strength = std::clamp((db + 72.0f) / 66.0f, 0.0f, 1.0f);
+      const float goal = strength * (0.40f + 0.60f * strength);
       float& level = levels_[i];
-      level += (goal > level ? 0.72f : 0.26f) * (goal - level);
+      level += (goal > level ? 0.92f : 0.36f) * (goal - level);
       if (level < 0.008f) level = 0;
     }
     return levels_;

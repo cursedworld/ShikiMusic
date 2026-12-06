@@ -13,24 +13,61 @@
 namespace {
 using shiki::AudioSpectrum;
 
-AudioSpectrum::Bands Tone(double hz, float right_gain) {
+std::vector<float> TonePcm(double hz, float amplitude, float right_gain) {
   constexpr size_t frames = AudioSpectrum::kSampleRate / 5;
   std::vector<float> pcm(frames * 2);
   for (size_t i = 0; i < frames; ++i) {
-    const float value = 0.22f * static_cast<float>(
+    const float value = amplitude * static_cast<float>(
         std::sin(6.283185307179586 * hz * i / AudioSpectrum::kSampleRate));
     pcm[2 * i] = value;
     pcm[2 * i + 1] = right_gain * value;
   }
+  return pcm;
+}
+
+AudioSpectrum::Bands Tone(double hz, float right_gain, float amplitude = 0.22f) {
+  const auto pcm = TonePcm(hz, amplitude, right_gain);
   AudioSpectrum analyzer;
   AudioSpectrum::Bands last{};
-  analyzer.Feed(pcm.data(), frames, [&](const auto& levels) { last = levels; });
+  analyzer.Feed(pcm.data(), pcm.size() / 2,
+                [&](const auto& levels) { last = levels; });
   return last;
 }
 
 size_t Peak(const AudioSpectrum::Bands& levels) {
   return static_cast<size_t>(
       std::max_element(levels.begin(), levels.end()) - levels.begin());
+}
+
+bool CheckDynamics() {
+  const auto pcm = TonePcm(440, 0.28f, 1);
+  const auto strongest = Tone(440, 1, 0.49f);
+  const auto quiet = Tone(4300, 1, 0.007f);
+  AudioSpectrum analyzer;
+  float attack = 0;
+  float steady = 0;
+  int frames = 0;
+  analyzer.Feed(pcm.data(), pcm.size() / 2, [&](const auto& levels) {
+    steady = levels[Peak(levels)];
+    if (++frames == 1) attack = steady;
+  });
+
+  frames = 0;
+  float tail = 0;
+  float end = steady;
+  analyzer.Feed(nullptr, AudioSpectrum::kSampleRate / 2, [&](const auto& levels) {
+    end = levels[Peak(levels)];
+    if (++frames == 4) tail = end;
+  });
+
+  const float contrast = strongest[Peak(strongest)] - steady;
+  std::cout << "Dynamics: attack=" << attack / steady
+            << " louder-note contrast=" << contrast << " tail=" << tail / steady
+            << " quiet-note level=" << quiet[Peak(quiet)]
+            << " silence=" << end << "\n";
+  return steady > 0.5f && attack > 0.88f * steady && contrast > 0.10f &&
+         tail > 0.05f * steady && tail < 0.32f * steady &&
+         quiet[Peak(quiet)] > 0.26f && end == 0;
 }
 
 bool PlayQuietTone(unsigned hz) {
@@ -159,4 +196,9 @@ int main(int argc, char** argv) {
   }
   std::cout << "PASS: three frequency regions, separate stereo channels, "
                "silence, " << frames << " frames per second\n";
+  if (!CheckDynamics()) {
+    std::cerr << "Expected a fast attack, headroom for accents, and a short "
+                 "gradual decay to silence\n";
+    return 1;
+  }
 }
