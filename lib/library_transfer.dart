@@ -391,6 +391,7 @@ void _validateJson(
             'playVideoClip',
             'smoothTrackTransitions',
             'replayGainEnabled',
+            'musicVisualizerEnabled',
             'compactTrackList',
             'hideTooltips',
             'discordShowGitHubButton',

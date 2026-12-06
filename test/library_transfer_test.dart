@@ -61,6 +61,7 @@ void main() {
       'trackTransitionMode': 'crossfade',
       'replayGainEnabled': true,
       'backgroundDimming': 38,
+      'musicVisualizerEnabled': true,
       'compactTrackList': true,
       'hideTooltips': true,
       'lyricsTextSize': 'large',
@@ -103,6 +104,7 @@ void main() {
       expect(settings['trackTransitionMode'], 'crossfade');
       expect(settings['replayGainEnabled'], isTrue);
       expect(settings['backgroundDimming'], 38);
+      expect(settings['musicVisualizerEnabled'], isTrue);
       expect(settings['compactTrackList'], isTrue);
       expect(settings['hideTooltips'], isTrue);
       expect(settings['lyricsTextSize'], 'large');

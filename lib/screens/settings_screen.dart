@@ -20,6 +20,7 @@ import '../widgets/tooltip_labels.dart';
 import '../listening_statistics.dart';
 import '../lyrics_background_blur.dart';
 import '../lyrics_text_size.dart';
+import '../music_spectrum.dart';
 import '../platform_capabilities.dart';
 import 'statistics_screen.dart';
 import 'library_transfer_screen.dart';
@@ -123,6 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _discordShowGitHubButton = discordShowGitHubButtonNotifier.value;
   bool _discordLyricsStatus = discordLyricsStatusNotifier.value;
   int _backgroundDimming = backgroundDimmingNotifier.value;
+  late final Future<bool> _musicSpectrumAvailable = isMusicSpectrumAvailable();
   bool _editingBackgroundDimming = false;
   late final Future<Directory> Function() _getDataDirectory;
   static final SettingsPersistenceQueue _settingsPersistence =
@@ -203,6 +205,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         customBackgroundNotifier.value = availableBackground;
         backgroundDimmingNotifier.value = _backgroundDimming;
+        musicVisualizerEnabledNotifier.value =
+            data['musicVisualizerEnabled'] == true;
         compactTrackListNotifier.value = data['compactTrackList'] == true;
         hideTooltipsNotifier.value = data['hideTooltips'] == true;
         lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(
@@ -248,6 +252,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'serverBaseUrl': _serverBaseUrl,
       'customBackground': customBackgroundNotifier.value,
       'backgroundDimming': backgroundDimming ?? _backgroundDimming,
+      'musicVisualizerEnabled': musicVisualizerEnabledNotifier.value,
       'compactTrackList': compactTrackListNotifier.value,
       'hideTooltips': hideTooltipsNotifier.value,
       'lyricsTextSize': lyricsTextSizeNotifier.value.name,
@@ -386,6 +391,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? _editBackgroundDimming
                             : null,
                       ),
+                      if (supportsMusicSpectrumPlatform)
+                        FutureBuilder<bool>(
+                          future: _musicSpectrumAvailable,
+                          builder: (_, available) => available.data == true
+                              ? _toggle(
+                                  key: const ValueKey('music_visualizer_switch'),
+                                  title: tr('settings_music_visualizer'),
+                                  hint: tr('settings_music_visualizer_hint'),
+                                  value: musicVisualizerEnabledNotifier.value,
+                                  onChanged: _setMusicVisualizer,
+                                )
+                              : const SizedBox.shrink(),
+                        ),
                       if (supportsCompactTrackList)
                         _row(
                           key: const ValueKey('track_list_density'),
@@ -755,6 +773,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     activeTrackColor: accentColorNotifier.value.withValues(alpha: 0.3),
     onChanged: _settingsReady ? onChanged : null,
   );
+
+  Future<void> _setMusicVisualizer(bool enabled) async {
+    setState(() => musicVisualizerEnabledNotifier.value = enabled);
+    if (!await _saveSettings() &&
+        mounted &&
+        musicVisualizerEnabledNotifier.value == enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('settings_music_visualizer_save_failed'))),
+      );
+    }
+  }
 
   Future<void> _setHideTooltips(bool hidden) async {
     setState(() => hideTooltipsNotifier.value = hidden);

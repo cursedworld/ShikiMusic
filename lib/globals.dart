@@ -46,6 +46,7 @@ ValueNotifier<Color> accentColorNotifier = ValueNotifier(
 ValueNotifier<String> languageNotifier = ValueNotifier('ru');
 ValueNotifier<String?> customBackgroundNotifier = ValueNotifier(null);
 final backgroundDimmingNotifier = ValueNotifier(defaultBackgroundDimming);
+final musicVisualizerEnabledNotifier = ValueNotifier(false);
 final compactTrackListNotifier = ValueNotifier(false);
 final hideTooltipsNotifier = ValueNotifier(false);
 final lyricsTextSizeNotifier = ValueNotifier(LyricsTextSize.normal);

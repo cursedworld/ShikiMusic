@@ -1036,6 +1036,21 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Custom image',
     'ja': 'カスタム画像',
   },
+  'settings_music_visualizer': {
+    'ru': 'Визуализация музыки',
+    'en': 'Music visualizer',
+    'ja': '音楽ビジュアライザー',
+  },
+  'settings_music_visualizer_hint': {
+    'ru': 'Полосы за списком треков двигаются под музыку.',
+    'en': 'Bars behind the track list move with the music.',
+    'ja': '曲リストの後ろで、音楽に合わせてバーが動きます。',
+  },
+  'settings_music_visualizer_save_failed': {
+    'ru': 'Не удалось сохранить настройку визуализации.',
+    'en': 'Could not save the visualizer setting.',
+    'ja': 'ビジュアライザーの設定を保存できませんでした。',
+  },
   'settings_background_formats': {
     'ru': 'Фото, GIF или MP4',
     'en': 'Photo, GIF or MP4',

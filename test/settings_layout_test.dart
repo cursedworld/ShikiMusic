@@ -249,6 +249,85 @@ void main() {
     }
   });
 
+  testWidgets(
+    'music visualizer is opt-in, saved, and localized',
+    (tester) async {
+      final original = musicVisualizerEnabledNotifier.value;
+      addTearDown(() => musicVisualizerEnabledNotifier.value = original);
+      const channel = MethodChannel('shiki/music_spectrum_capabilities');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final file = File('${directory.path}/shiki_settings.json')
+        ..writeAsStringSync('{}');
+      final row = find.byKey(const ValueKey('music_visualizer_switch'));
+
+      Future<void> open() async {
+        await show(tester, width: 320, scale: 2);
+        await drive(tester, () => editable(tester));
+        await tester.scrollUntilVisible(
+          row,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(tester.widget<SwitchListTile>(row).value, isFalse);
+      final change =
+          tester.widget<SwitchListTile>(row).onChanged!
+              as Future<void> Function(bool);
+      await tester.runAsync(() => change(true));
+      await tester.pumpWidget(const SizedBox.shrink());
+      final saved = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(saved['musicVisualizerEnabled'], isTrue);
+
+      for (final (language, label) in [
+        ('ru', 'Визуализация музыки'),
+        ('en', 'Music visualizer'),
+        ('ja', '音楽ビジュアライザー'),
+      ]) {
+        file.writeAsStringSync(jsonEncode({...saved, 'language': language}));
+        await open();
+        expect(tester.widget<SwitchListTile>(row).value, isTrue);
+        expect(
+          find.descendant(of: row, matching: find.text(label)),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      await show(tester, width: 640, height: 1200);
+      await drive(tester, () => editable(tester));
+      expect(row, findsNothing);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'visualizer is not advertised on Android',
+    (tester) async {
+      const channel = MethodChannel('shiki/music_spectrum_capabilities');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var capabilityChecks = 0;
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        capabilityChecks++;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await show(tester, width: 640, height: 1200);
+      await drive(tester, () => editable(tester));
+      expect(
+        find.byKey(const ValueKey('music_visualizer_switch')),
+        findsNothing,
+      );
+      expect(capabilityChecks, 0);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
   testWidgets('chooses a GIF intact and keeps it if a replacement is invalid', (
     tester,
   ) async {

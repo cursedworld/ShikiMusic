@@ -113,6 +113,8 @@ Future<void> _loadSavedSettings() async {
       backgroundDimmingNotifier.value = backgroundDimmingFromSettings(
         data['backgroundDimming'],
       );
+      musicVisualizerEnabledNotifier.value =
+          data['musicVisualizerEnabled'] == true;
       compactTrackListNotifier.value = data['compactTrackList'] == true;
       hideTooltipsNotifier.value = data['hideTooltips'] == true;
       lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(

@@ -54,6 +54,7 @@ import '../linux_media_session.dart';
 import '../statistics_store.dart';
 import '../media_file_downloader.dart';
 import '../music_import.dart';
+import '../music_spectrum.dart';
 import '../mp3_loudness_worker.dart';
 import '../clip_preview_cache.dart';
 import '../clip_retry_gate.dart';
@@ -85,6 +86,7 @@ import '../widgets/local_music_import_dialog.dart';
 import '../widgets/loudness_analysis_dialog.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/mobile_playback_controls.dart';
+import '../widgets/music_visualizer.dart';
 import '../widgets/now_playing_artist.dart';
 import '../widgets/play_next_panel.dart';
 import '../widgets/track_details_dialog.dart';
@@ -8949,6 +8951,21 @@ class MainAppScreenState extends State<MainAppScreen>
         ),
       ),
     );
+
+    if (navId == 0 && supportsMusicSpectrumPlatform) {
+      mainContent = Expanded(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            MusicVisualizer(
+              enabled: musicVisualizerEnabledNotifier,
+              playing: isPlayingNotifier,
+            ),
+            mainContent.child,
+          ],
+        ),
+      );
+    }
 
     if (isMobile) {
       mainContent = Expanded(
