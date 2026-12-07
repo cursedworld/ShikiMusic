@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'file_path_identity.dart';
+
 /// Writes files through a flushed, same-directory temporary file.
 ///
 /// Writes targeting the same normalized absolute path run in invocation order,
@@ -17,13 +19,13 @@ class AtomicFileStore {
     String contents, {
     Encoding encoding = utf8,
   }) {
-    final target = _absoluteNormalizedFile(destination);
+    final target = absoluteNormalizedFile(destination);
     final captured = Uint8List.fromList(encoding.encode(contents));
     return _enqueue(target, () => _writeCaptured(target, captured));
   }
 
   Future<void> writeBytes(File destination, List<int> bytes) {
-    final target = _absoluteNormalizedFile(destination);
+    final target = absoluteNormalizedFile(destination);
     final captured = Uint8List.fromList(bytes);
     return _enqueue(target, () => _writeCaptured(target, captured));
   }
@@ -38,7 +40,7 @@ class AtomicFileStore {
     Encoding encoding = utf8,
     FutureOr<void> Function()? afterCommit,
   }) {
-    final target = _absoluteNormalizedFile(destination);
+    final target = absoluteNormalizedFile(destination);
     return _enqueue(target, () async {
       final contents = await producer();
       final captured = Uint8List.fromList(encoding.encode(contents));
@@ -54,7 +56,7 @@ class AtomicFileStore {
     File destination,
     FutureOr<List<int>> Function() producer,
   ) {
-    final target = _absoluteNormalizedFile(destination);
+    final target = absoluteNormalizedFile(destination);
     return _enqueue(target, () async {
       final bytes = await producer();
       final captured = Uint8List.fromList(bytes);
@@ -63,7 +65,7 @@ class AtomicFileStore {
   }
 
   Future<void> _enqueue(File destination, Future<void> Function() operation) {
-    final key = _pathKey(destination.path);
+    final key = normalizedFilePathKey(destination.path);
     final previous = _pathTails[key] ?? Future<void>.value();
     final result = previous.then((_) => operation());
     final tail = result.then<void>(
@@ -116,21 +118,6 @@ class AtomicFileStore {
         }
       }
     }
-  }
-
-  static File _absoluteNormalizedFile(File file) {
-    final absolute = file.absolute.path;
-    final normalized = Uri.file(
-      absolute,
-      windows: Platform.isWindows,
-    ).normalizePath().toFilePath(windows: Platform.isWindows);
-    return File(normalized);
-  }
-
-  static String _pathKey(String normalizedAbsolutePath) {
-    return Platform.isWindows
-        ? normalizedAbsolutePath.toLowerCase()
-        : normalizedAbsolutePath;
   }
 
   static String _temporaryPath(String destinationPath) {

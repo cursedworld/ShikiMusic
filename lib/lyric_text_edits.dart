@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'atomic_file_store.dart';
 import 'lrc_parser.dart';
+import 'sha256_hex.dart';
 
 const lyricLineEditLimit = 128;
 
@@ -22,7 +23,6 @@ class LyricTextEditStore {
     : _file = File('${directory.path}/lyric_text_edits.json');
 
   final File _file;
-  static final _digest = RegExp(r'^[a-f0-9]{64}$');
   Future<_Drafts>? _loaded;
   Future<void> _tail = Future<void>.value();
 
@@ -43,9 +43,9 @@ class LyricTextEditStore {
       final rows = draft['edits'];
       if (id is! int ||
           audio is! String ||
-          !_digest.hasMatch(audio) ||
+          !isSha256Hex(audio) ||
           lrc is! String ||
-          !_digest.hasMatch(lrc) ||
+          !isSha256Hex(lrc) ||
           rows is! Map ||
           rows.length > lyricLineEditLimit) {
         continue;

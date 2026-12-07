@@ -69,6 +69,7 @@ import '../platform_capabilities.dart';
 import '../mobile_motion.dart';
 import '../safe_file_migration.dart';
 import '../server_config.dart';
+import '../sha256_hex.dart';
 import '../track_details.dart';
 import '../track_search.dart';
 import '../track_fade.dart';
@@ -528,9 +529,6 @@ class MainAppScreenState extends State<MainAppScreen>
   }
 
   // ── Player state ─────────────────────────────────────────────────────────
-  int dummyVar = 0;
-  bool isPremium = true;
-  int playCount = 0;
   List<dynamic> cachedTracks = [];
   List<dynamic>? _serverTrackCache;
   List<dynamic> get _serverTracks => _serverTrackCache ?? cachedTracks;
@@ -3894,8 +3892,7 @@ class MainAppScreenState extends State<MainAppScreen>
         final artist = _artistPhotoQueue.remove(id)!;
         final url = artist['photo'].toString();
         final version = artist['photo_version']?.toString();
-        final suffix =
-            version != null && RegExp(r'^[a-f0-9]{64}$').hasMatch(version)
+        final suffix = version != null && isSha256Hex(version)
             ? '_$version'
             : '';
         final file = File('$localPath/artist_$id$suffix.jpg');
@@ -4498,6 +4495,28 @@ class MainAppScreenState extends State<MainAppScreen>
           status: catalogSyncStatus,
           onRefresh: () => unawaited(syncDatabase()),
         );
+
+  Widget _buildBulkDownloadButton(
+    List<dynamic> targets, {
+    required bool selection,
+  }) => ElevatedButton.icon(
+    icon: const Icon(Icons.download_for_offline, size: 18),
+    label: Text(tr(selection ? 'download_selected_tracks' : 'download_all')),
+    style: ElevatedButton.styleFrom(
+      backgroundColor: Colors.white10,
+      foregroundColor: Colors.white,
+      elevation: 0,
+    ),
+    onPressed: _bulkDownloadActive ? null : () => downloadAllTracks(targets),
+  );
+
+  Widget _buildPlaylistStats(List<dynamic> tracks) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Text(
+      _getPlaylistStats(tracks),
+      style: const TextStyle(color: Colors.white38, fontSize: 13),
+    ),
+  );
 
   bool isTrackDownloadComplete(dynamic track) {
     if (localPath.isEmpty || track is! Map) return false;
@@ -5937,8 +5956,6 @@ class MainAppScreenState extends State<MainAppScreen>
         return;
       }
     }
-    if (isPremium) playCount++;
-
     for (final track in targetQueue) {
       _trackDetails?.attach(track);
     }
@@ -8421,41 +8438,14 @@ class MainAppScreenState extends State<MainAppScreen>
                             if (navId == 0) _buildLocalMusicButton(),
                           ],
                         ),
-                        if (finalList.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              _getPlaylistStats(finalList),
-                              style: const TextStyle(
-                                color: Colors.white38,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
+                        if (finalList.isNotEmpty) _buildPlaylistStats(finalList),
                         const SizedBox(height: 15),
                         if (downloadTargets.isNotEmpty)
                           SizedBox(
                             width: double.infinity,
-                            child: ElevatedButton.icon(
-                              icon: const Icon(
-                                Icons.download_for_offline,
-                                size: 18,
-                              ),
-                              label: Text(
-                                tr(
-                                  selectedTracks.isEmpty
-                                      ? 'download_all'
-                                      : 'download_selected_tracks',
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white10,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                              ),
-                              onPressed: _bulkDownloadActive
-                                  ? null
-                                  : () => downloadAllTracks(downloadTargets),
+                            child: _buildBulkDownloadButton(
+                              downloadTargets,
+                              selection: selectedTracks.isNotEmpty,
                             ),
                           ),
                         const SizedBox(height: 10),
@@ -8480,16 +8470,7 @@ class MainAppScreenState extends State<MainAppScreen>
                                 ),
                               ),
                               if (finalList.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    _getPlaylistStats(finalList),
-                                    style: const TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
+                                _buildPlaylistStats(finalList),
                             ],
                           ),
                         ),
@@ -8500,26 +8481,9 @@ class MainAppScreenState extends State<MainAppScreen>
                             _buildCatalogSyncButton(),
                             if (navId == 0) _buildLocalMusicButton(),
                             if (downloadTargets.isNotEmpty)
-                              ElevatedButton.icon(
-                                icon: const Icon(
-                                  Icons.download_for_offline,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  tr(
-                                    selectedTracks.isEmpty
-                                        ? 'download_all'
-                                        : 'download_selected_tracks',
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.white10,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                ),
-                                onPressed: _bulkDownloadActive
-                                    ? null
-                                    : () => downloadAllTracks(downloadTargets),
+                              _buildBulkDownloadButton(
+                                downloadTargets,
+                                selection: selectedTracks.isNotEmpty,
                               ),
                             const SizedBox(width: 15),
                             buildSearchField(),

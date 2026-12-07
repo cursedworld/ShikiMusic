@@ -345,7 +345,6 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Turn shuffle off',
     'ja': 'シャッフルをオフ',
   },
-  'test_screen': {'ru': 'Тест', 'en': 'Test', 'ja': 'テスト'},
   'taskbar_favorite_add': {
     'ru': 'Добавить в избранное',
     'en': 'Add to favorites',

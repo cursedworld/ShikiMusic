@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'file_path_identity.dart';
+
 enum SafeFileMigrationResult { copied, skipped }
 
 /// Copies a legacy file into a new location without moving or deleting source.
@@ -15,11 +17,11 @@ class SafeFileMigration {
     required File destination,
     bool requireNonEmpty = true,
   }) async {
-    final normalizedSource = _absoluteNormalizedFile(source);
-    final normalizedDestination = _absoluteNormalizedFile(destination);
+    final normalizedSource = absoluteNormalizedFile(source);
+    final normalizedDestination = absoluteNormalizedFile(destination);
 
-    if (_pathKey(normalizedSource.path) ==
-        _pathKey(normalizedDestination.path)) {
+    if (normalizedFilePathKey(normalizedSource.path) ==
+        normalizedFilePathKey(normalizedDestination.path)) {
       throw ArgumentError('Source and destination must be different files.');
     }
     if (await _hasNonEmptyContents(normalizedDestination)) {
@@ -125,21 +127,6 @@ class SafeFileMigration {
   static Future<bool> _hasNonEmptyContents(File file) async {
     if (!await file.exists()) return false;
     return await file.length() > 0;
-  }
-
-  static File _absoluteNormalizedFile(File file) {
-    final absolute = file.absolute.path;
-    final normalized = Uri.file(
-      absolute,
-      windows: Platform.isWindows,
-    ).normalizePath().toFilePath(windows: Platform.isWindows);
-    return File(normalized);
-  }
-
-  static String _pathKey(String normalizedAbsolutePath) {
-    return Platform.isWindows
-        ? normalizedAbsolutePath.toLowerCase()
-        : normalizedAbsolutePath;
   }
 
   static String _temporaryPath(String destinationPath) {

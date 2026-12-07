@@ -8,6 +8,7 @@ import 'atomic_file_store.dart';
 import 'globals.dart' show LyricLine;
 import 'lrc_parser.dart';
 import 'lyric_text_edits.dart';
+import 'sha256_hex.dart';
 
 const lyricTimingStep = 100;
 const lyricTimingLimit = 10000;
@@ -71,7 +72,6 @@ class LyricTimingStore {
     : _file = File('${directory.path}/lyric_offsets.json');
 
   final File _file;
-  static final _digest = RegExp(r'^[a-f0-9]{64}$');
   Future<_Offsets>? _loaded;
   Future<void> _tail = Future<void>.value();
 
@@ -92,9 +92,9 @@ class LyricTimingStore {
       final advance = row['advance_ms'];
       if (id is int &&
           audio is String &&
-          _digest.hasMatch(audio) &&
+          isSha256Hex(audio) &&
           text is String &&
-          _digest.hasMatch(text) &&
+          isSha256Hex(text) &&
           advance is int &&
           advance != 0 &&
           advance.abs() <= lyricTimingLimit) {

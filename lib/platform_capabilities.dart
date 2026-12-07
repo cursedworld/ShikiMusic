@@ -17,8 +17,6 @@ bool get supportsDiscordPresence => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-bool get isMobilePlatform => !supportsVideoClips;
-
 bool get supportsCompactTrackList =>
     defaultTargetPlatform == TargetPlatform.windows ||
     defaultTargetPlatform == TargetPlatform.linux;

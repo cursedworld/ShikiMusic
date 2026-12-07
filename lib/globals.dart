@@ -9,6 +9,7 @@ import 'downloaded_only.dart';
 import 'local_music_catalog.dart';
 import 'lyrics_background_blur.dart';
 import 'lyrics_text_size.dart';
+import 'sha256_hex.dart';
 import 'track_transition_mode.dart';
 
 // ── Enums ──────────────────────────────────────────────────────────────────
@@ -59,6 +60,19 @@ ValueNotifier<bool> discordShowGitHubButtonNotifier = ValueNotifier(true);
 ValueNotifier<bool> discordLyricsStatusNotifier = ValueNotifier(false);
 final discordPrivacyNotifier = ValueNotifier(defaultDiscordPrivacy);
 
+void restoreSavedVisualPreferences(Map<String, dynamic> settings) {
+  musicVisualizerEnabledNotifier.value =
+      settings['musicVisualizerEnabled'] == true;
+  compactTrackListNotifier.value = settings['compactTrackList'] == true;
+  hideTooltipsNotifier.value = settings['hideTooltips'] == true;
+  lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(
+    settings['lyricsTextSize'],
+  );
+  lyricsBackgroundBlurNotifier.value = lyricsBackgroundBlurFromSettings(
+    settings['lyricsBackgroundBlur'],
+  );
+}
+
 // ── Track duration cache (populated as songs are played) ──────────────────
 
 Map<int, int> trackDurations = {};
@@ -98,7 +112,7 @@ String getCoverFileName(dynamic currentObject) {
 
 String? getVersionedCoverName(dynamic track) {
   final version = track['album']?['cover_version']?.toString();
-  if (version == null || !RegExp(r'^[a-f0-9]{64}$').hasMatch(version)) {
+  if (version == null || !isSha256Hex(version)) {
     return null;
   }
   return 'cover_${track['id']}_$version.jpg';
@@ -229,7 +243,7 @@ ImageProvider? getArtistPhotoProvider(dynamic artistData) {
   final artistId = artistData is Map ? artistData['id'] : null;
   if (artistId != null && globalLocalPath.isNotEmpty) {
     final version = artistData['photo_version']?.toString();
-    if (version != null && RegExp(r'^[a-f0-9]{64}$').hasMatch(version)) {
+    if (version != null && isSha256Hex(version)) {
       final versioned = File(
         '$globalLocalPath/artist_${artistId}_$version.jpg',
       );

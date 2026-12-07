@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'sha256_hex.dart';
+
 String localMusicServerKey(Uri base) =>
     sha256.convert(utf8.encode(base.toString())).toString();
 
@@ -38,7 +40,7 @@ class LocalMusicMetadata {
     final key = serverKey ?? _tag(value['server_key'], 64);
     final title = _tag(value['title']);
     final names = value['artists'];
-    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(key) ||
+    if (!isSha256Hex(key) ||
         title.isEmpty ||
         names is! List ||
         names.isEmpty ||

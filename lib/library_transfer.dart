@@ -15,6 +15,7 @@ import 'lyrics_text_size.dart';
 import 'mp3_metadata.dart';
 import 'playlist_artwork.dart';
 import 'server_config.dart';
+import 'sha256_hex.dart';
 import 'statistics_store.dart';
 import 'track_transition_mode.dart';
 
@@ -639,7 +640,7 @@ Future<bool> _apply(String root) async {
       pending['stage'] is! String ||
       !RegExp(r'^transfer_stage_[0-9]+$').hasMatch(pending['stage']) ||
       pending['id'] is! String ||
-      !RegExp(r'^[a-f0-9]{64}$').hasMatch(pending['id']) ||
+      !isSha256Hex(pending['id']) ||
       pending['files'] is! Map) {
     throw const FormatException('Invalid pending import');
   }

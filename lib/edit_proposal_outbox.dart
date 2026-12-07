@@ -11,6 +11,7 @@ import 'lyric_text_edits.dart';
 import 'lyric_timing.dart';
 import 'lyric_timing_proposals.dart';
 import 'server_config.dart';
+import 'sha256_hex.dart';
 
 typedef DeliverEditProposal =
     Future<LyricTimingProposalResult> Function(
@@ -59,7 +60,6 @@ bool _lineIndex(String key) {
   return index != null && index >= 0 && index.toString() == key;
 }
 
-final _fingerprint = RegExp(r'^[a-f0-9]{64}$');
 const _maxEntries = 64;
 const _maxBytes = 4 * 1024 * 1024;
 
@@ -76,7 +76,7 @@ class _QueuedEdit {
       version != null &&
       version.length == kind.revisionFields.length &&
       kind.revisionFields.every(
-        (key) => _fingerprint.hasMatch(version[key] ?? ''),
+        (key) => isSha256Hex(version[key] ?? ''),
       );
 
   static _QueuedEdit? decode(Object? json) {

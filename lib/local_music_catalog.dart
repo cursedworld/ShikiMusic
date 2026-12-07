@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 
 import 'atomic_file_store.dart';
 import 'local_music_metadata.dart';
+import 'sha256_hex.dart';
 
 const localMusicCatalogName = 'local_music.json';
 const _legacyLocalMusicDirectoryName = 'local_music';
@@ -14,10 +15,9 @@ const localLyricMaxBytes = 256 * 1024;
 const localArtworkMaxBytes = 4 * 1024 * 1024;
 const _maxCatalogBytes = 64 * 1024 * 1024;
 const _maxLocalId = 0x1000000000000; // Exactly representable in JSON clients.
-final _digest = RegExp(r'^[0-9a-f]{64}$');
 final _asset = RegExp(r'^local_(audio|cover)_([0-9a-f]{64})\.(mp3|jpg)$');
 
-bool isLocalDigest(Object? value) => value is String && _digest.hasMatch(value);
+bool isLocalDigest(Object? value) => value is String && isSha256Hex(value);
 
 String? localTrackDigest(dynamic track) {
   if (track is! Map || !isLocalId(track['id'])) return null;

@@ -18,7 +18,6 @@ import '../globals.dart';
 import '../localization.dart';
 import '../widgets/tooltip_labels.dart';
 import '../listening_statistics.dart';
-import '../lyrics_background_blur.dart';
 import '../lyrics_text_size.dart';
 import '../music_spectrum.dart';
 import '../platform_capabilities.dart';
@@ -205,16 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         customBackgroundNotifier.value = availableBackground;
         backgroundDimmingNotifier.value = _backgroundDimming;
-        musicVisualizerEnabledNotifier.value =
-            data['musicVisualizerEnabled'] == true;
-        compactTrackListNotifier.value = data['compactTrackList'] == true;
-        hideTooltipsNotifier.value = data['hideTooltips'] == true;
-        lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(
-          data['lyricsTextSize'],
-        );
-        lyricsBackgroundBlurNotifier.value = lyricsBackgroundBlurFromSettings(
-          data['lyricsBackgroundBlur'],
-        );
+        restoreSavedVisualPreferences(data);
 
         if (_selectedColorKey == 'custom' && data['accentColor'] != null) {
           accentColorNotifier.value = Color(data['accentColor'] as int);

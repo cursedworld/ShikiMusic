@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'resumable_media_transfer.dart';
+import 'sha256_hex.dart';
 
 class MediaDownloadCancelledException implements Exception {
   const MediaDownloadCancelledException();
@@ -66,8 +67,7 @@ class MediaFileDownloader {
     _throwIfClosed();
     _validateTimeout(connectionTimeout, 'connectionTimeout');
     _validateTimeout(idleTimeout, 'idleTimeout');
-    if (expectedSha256 != null &&
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedSha256)) {
+    if (expectedSha256 != null && !isSha256Hex(expectedSha256)) {
       throw ArgumentError.value(
         expectedSha256,
         'expectedSha256',

@@ -9,8 +9,8 @@ import 'package:http/http.dart' as http;
 import 'atomic_file_store.dart';
 import 'media_file_downloader.dart';
 import 'server_config.dart';
+import 'sha256_hex.dart';
 
-final _sha256 = RegExp(r'^[a-f0-9]{64}$');
 const _previewLimit = 24 * 1024 * 1024;
 
 /// Only consumes versioned advertisements from the configured Django server.
@@ -36,7 +36,7 @@ class ClipPreviewReference {
       return null;
     }
     final version = value.substring(prefix.length, value.length - 1);
-    if (!_sha256.hasMatch(version)) return null;
+    if (!isSha256Hex(version)) return null;
     final endpoint = buildServerUriForBase(serverBaseUrl, value);
     final video = Uri.tryParse(
       resolveMediaUrlForBase(serverBaseUrl, originalUrl),
@@ -99,7 +99,7 @@ class ClipPreviewCache {
       final size = await file.length();
       if (size == 0 || size >= _previewLimit) return null;
       final digest = await marker.readAsString();
-      return _sha256.hasMatch(digest) ? ClipPreviewAsset(file, digest) : null;
+      return isSha256Hex(digest) ? ClipPreviewAsset(file, digest) : null;
     } on FileSystemException {
       return null;
     } on FormatException {
@@ -146,7 +146,7 @@ class ClipPreviewCache {
       final digest = data['source_sha256'];
       final url = ref._assetUri(data['url']);
       if (digest is! String ||
-          !_sha256.hasMatch(digest) ||
+          !isSha256Hex(digest) ||
           url == null ||
           stop.isCompleted) {
         return null;

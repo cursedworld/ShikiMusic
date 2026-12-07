@@ -7,13 +7,13 @@ import 'atomic_file_store.dart';
 import 'local_music_catalog.dart';
 import 'music_import.dart';
 import 'server_config.dart';
+import 'sha256_hex.dart';
 
 typedef TrackDetails = ({String title, String artist, String album});
 typedef TrackDetailsPatch = ({String? title, String? artist, String? album});
 typedef _BoundTrack = ({TrackDetailsStore owner, String? key});
 
 const trackDetailsMaxLength = 512;
-final _keyPattern = RegExp(r'^[a-f0-9]{64}$');
 final _controls = RegExp(r'[\x00-\x1f\x7f]');
 // An attached track uses the shared owner as its marker until it needs a key.
 final _bindings = Expando<Object>();
@@ -183,7 +183,7 @@ class TrackDetailsStore {
     }
     final versions = track['content_versions'];
     final audioVersion = versions is Map ? versions['audio'] : null;
-    if (audioVersion is String && _keyPattern.hasMatch(audioVersion)) {
+    if (audioVersion is String && isSha256Hex(audioVersion)) {
       return _fingerprint([...scope, 'audio', audioVersion]);
     }
     if (media == null || media.path.isEmpty) return null;
@@ -239,7 +239,7 @@ class TrackDetailsStore {
       final key = entry.key;
       final row = entry.value;
       if (key is! String ||
-          !_keyPattern.hasMatch(key) ||
+          !isSha256Hex(key) ||
           row is! Map ||
           !row.keys.every(const {'title', 'artist', 'album'}.contains) ||
           !row.values.every((value) => value is String)) {
@@ -260,7 +260,7 @@ class TrackDetailsStore {
 
   Future<void> save(String key, TrackDetailsPatch? patch) {
     final result = _tail.then((_) async {
-      if (!_keyPattern.hasMatch(key) ||
+      if (!isSha256Hex(key) ||
           (patch != null && !_validPatch(patch))) {
         throw const FormatException('Invalid track details edit');
       }

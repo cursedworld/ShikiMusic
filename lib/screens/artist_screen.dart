@@ -16,6 +16,7 @@ import '../widgets/tooltip_labels.dart';
 import '../music_import.dart';
 import '../platform_capabilities.dart';
 import '../server_config.dart';
+import '../sha256_hex.dart';
 import '../track_details.dart';
 import '../track_selection.dart';
 import '../widgets/track_selection_bar.dart';
@@ -257,9 +258,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
               final photoUrl = data['photo']?.toString();
               if (photoUrl != null && photoUrl.isNotEmpty) {
                 final version = data['photo_version']?.toString();
-                final suffix =
-                    version != null &&
-                        RegExp(r'^[a-f0-9]{64}$').hasMatch(version)
+                final suffix = version != null && isSha256Hex(version)
                     ? '_$version'
                     : '';
                 final photoFile = File(

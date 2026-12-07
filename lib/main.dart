@@ -11,8 +11,6 @@ import 'custom_background.dart';
 import 'discord_status.dart';
 import 'downloaded_only.dart';
 import 'globals.dart';
-import 'lyrics_background_blur.dart';
-import 'lyrics_text_size.dart';
 import 'perf/frame_metrics.dart';
 import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
@@ -113,16 +111,7 @@ Future<void> _loadSavedSettings() async {
       backgroundDimmingNotifier.value = backgroundDimmingFromSettings(
         data['backgroundDimming'],
       );
-      musicVisualizerEnabledNotifier.value =
-          data['musicVisualizerEnabled'] == true;
-      compactTrackListNotifier.value = data['compactTrackList'] == true;
-      hideTooltipsNotifier.value = data['hideTooltips'] == true;
-      lyricsTextSizeNotifier.value = LyricsTextSize.fromSettings(
-        data['lyricsTextSize'],
-      );
-      lyricsBackgroundBlurNotifier.value = lyricsBackgroundBlurFromSettings(
-        data['lyricsBackgroundBlur'],
-      );
+      restoreSavedVisualPreferences(data);
 
       // Restore language
       languageNotifier.value = data['language'] ?? 'ru';

@@ -11,6 +11,7 @@ import 'atomic_file_store.dart';
 import 'media_file_downloader.dart';
 import 'local_download_remover.dart';
 import 'server_config.dart';
+import 'sha256_hex.dart';
 
 String _textHash(String text) => sha256.convert(utf8.encode(text)).toString();
 const _unknownMetadata =
@@ -33,10 +34,9 @@ class TrackContentVersions {
 
   factory TrackContentVersions.fromJson(dynamic value) {
     if (value is! Map) throw const FormatException('Missing track versions');
-    final pattern = RegExp(r'^[a-f0-9]{64}$');
     String digest(String key) {
       final result = value[key];
-      if (result is! String || !pattern.hasMatch(result)) {
+      if (result is! String || !isSha256Hex(result)) {
         throw FormatException('Invalid $key version');
       }
       return result;
@@ -758,23 +758,6 @@ class TrackUpdateMonitor {
     _local[offer.id] = record;
     _publish(offers.value.where((item) => item.id != offer.id).toList());
     return track;
-  });
-
-  Future<void> forget(int? id) => _serial(() async {
-    _localGeneration++;
-    final next = {..._local};
-    if (id == null) {
-      next.clear();
-    } else {
-      next.remove(id);
-    }
-    await _save(next);
-    _local
-      ..clear()
-      ..addAll(next);
-    _publish(
-      id == null ? [] : offers.value.where((offer) => offer.id != id).toList(),
-    );
   });
 
   Future<bool> removeDownload(int id, LocalDownloadRemover remover) =>

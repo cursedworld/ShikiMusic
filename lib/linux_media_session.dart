@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 
+import 'sha256_hex.dart';
+
 const mprisRootInterface = 'org.mpris.MediaPlayer2';
 const mprisPlayerInterface = 'org.mpris.MediaPlayer2.Player';
 
@@ -119,7 +121,7 @@ class LinuxMediaSession extends DBusObject {
       id == null
           ? '/org/mpris/MediaPlayer2/TrackList/NoTrack'
           : id < 0
-          ? '/org/mpris/MediaPlayer2/local_track_${RegExp(r'^[a-f0-9]{64}$').hasMatch(localDigest ?? '') ? localDigest : (-id).toRadixString(16)}'
+          ? '/org/mpris/MediaPlayer2/local_track_${isSha256Hex(localDigest ?? '') ? localDigest : (-id).toRadixString(16)}'
           : '/org/mpris/MediaPlayer2/track_$id',
     );
     final next = <String, DBusValue>{
