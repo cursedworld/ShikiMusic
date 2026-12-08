@@ -21,7 +21,7 @@ class _VolumeScreenState extends MainAppScreenState {
 }
 
 void main() {
-  testWidgets('mute survives reopening and restores the exact volume', (
+  testWidgets('repeat and mute survive reopening in a saved session', (
     tester,
   ) async {
     // Never let a test with an overridden data directory open a real profile.
@@ -59,6 +59,7 @@ void main() {
       ..writeAsStringSync(
         jsonEncode({
           'volume': beforeMute,
+          'loopMode': 0,
           'playingQueue': [
             {
               'id': 1,
@@ -130,10 +131,9 @@ void main() {
     }
 
     MainAppScreenState state() => tester.state(find.byType(_VolumeScreen));
-    bool savedVolume(double volume) {
+    bool saved(String key, Object value) {
       try {
-        return (jsonDecode(stateFile.readAsStringSync()) as Map)['volume'] ==
-            volume;
+        return (jsonDecode(stateFile.readAsStringSync()) as Map)[key] == value;
       } on FileSystemException {
         return false;
       }
@@ -152,14 +152,20 @@ void main() {
     try {
       await open();
       expect(state().volume, beforeMute);
+      expect(state().loopMode, LoopMode.list);
+      await tester.tap(find.byIcon(Icons.repeat));
+      await until(() => saved('loopMode', 2), 'Repeat track was not saved');
       await tester.tap(find.byIcon(Icons.volume_down));
-      await until(() => savedVolume(0), 'Mute was not saved');
+      await until(() => saved('volume', 0), 'Mute was not saved');
       expect(tester.widget<Icon>(off).color, Colors.redAccent);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await open();
       final colorAfterReopening = tester.widget<Icon>(off).color;
       expect(state().volume, 0);
+      expect(state().loopMode, LoopMode.one);
+      await tester.tap(find.byIcon(Icons.repeat_one));
+      await until(() => saved('loopMode', 1), 'Repeat queue was not saved');
       expect(gains.last, 0);
       final sourcesBeforeClick = sources;
       await tester.tap(off);
@@ -169,7 +175,7 @@ void main() {
         (Colors.redAccent, beforeMute),
       );
       await until(
-        () => savedVolume(beforeMute),
+        () => saved('volume', beforeMute),
         'Restored volume was not saved',
       );
       expect(gains.last, beforeMute);
@@ -183,9 +189,10 @@ void main() {
       stateFile.writeAsStringSync(jsonEncode(oldState));
       await open();
       expect(tester.widget<Icon>(off).color, Colors.redAccent);
+      expect(state().loopMode, LoopMode.list);
       expect(gains.last, 0);
       await tester.tap(off);
-      await until(() => savedVolume(.5), 'Legacy unmute did not save volume');
+      await until(() => saved('volume', .5), 'Legacy unmute did not save volume');
       expect(gains.last, .5);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());

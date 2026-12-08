@@ -82,7 +82,6 @@ const Map<String, Map<String, String>> _translations = {
     'en': 'Last checked: {time}',
     'ja': '最終確認: {time}',
   },
-  'repeat_off': {'ru': 'Повтор выключен', 'en': 'Repeat off', 'ja': 'リピートなし'},
   'play_next_queue': {'ru': 'Следом', 'en': 'Up next', 'ja': '次に再生'},
   'local_import': {'ru': 'Добавить файлы', 'en': 'Add files', 'ja': 'ファイルを追加'},
   'local_import_choose': {

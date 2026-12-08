@@ -103,7 +103,7 @@ class AudioSpectrum {
       const float strength = std::clamp((db + 72.0f) / 66.0f, 0.0f, 1.0f);
       const float goal = strength * (0.40f + 0.60f * strength);
       float& level = levels_[i];
-      level += (goal > level ? 0.92f : 0.36f) * (goal - level);
+      level += (goal > level ? 0.96f : 0.45f) * (goal - level);
       if (level < 0.008f) level = 0;
     }
     return levels_;

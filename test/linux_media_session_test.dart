@@ -1,5 +1,6 @@
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiki/globals.dart' show LoopMode;
 import 'package:shiki/linux_media_session.dart';
 
 void main() {
@@ -17,7 +18,11 @@ void main() {
     );
   });
   tearDown(() => session.close());
-  void track({bool playing = false, bool canNext = true}) => session.update(
+  void track({
+    bool playing = false,
+    bool canNext = true,
+    LoopMode loop = LoopMode.list,
+  }) => session.update(
     id: 12,
     title: 'Track',
     artists: ['First', 'Second'],
@@ -29,7 +34,7 @@ void main() {
     canNext: canNext,
     canPrevious: true,
     shuffled: false,
-    loop: 'None',
+    loop: loop,
     volume: 0.5,
   );
   Future<DBusMethodResponse> call(
@@ -132,7 +137,7 @@ void main() {
         canNext: false,
         canPrevious: true,
         shuffled: false,
-        loop: 'None',
+        loop: LoopMode.list,
         volume: .5,
       );
       final path = DBusObjectPath(
@@ -151,6 +156,30 @@ void main() {
       expect(actions.single, ('seek', const Duration(seconds: 3)));
     },
   );
+
+  test('MPRIS defaults to queue repeat and cannot turn repeat off', () async {
+    Future<String> loopStatus() async {
+      final response = await session.getProperty(
+        mprisPlayerInterface,
+        'LoopStatus',
+      );
+      return response.returnValues.single.asVariant().asString();
+    }
+
+    expect(await loopStatus(), 'Playlist');
+    track(loop: LoopMode.one);
+    expect(await loopStatus(), 'Track');
+    expect(
+      await session.setProperty(
+        mprisPlayerInterface,
+        'LoopStatus',
+        const DBusString('None'),
+      ),
+      isA<DBusMethodErrorResponse>(),
+    );
+    expect(settings, isEmpty);
+    expect(await loopStatus(), 'Track');
+  });
 
   test(
     'shuffle/repeat/volume validate inputs and unsupported writes fail',
@@ -171,7 +200,7 @@ void main() {
         'Volume',
         const DBusDouble(0.7),
       );
-      expect(settings, [true, 'Track', 0.7]);
+      expect(settings, [true, LoopMode.one, 0.7]);
       expect(
         await session.setProperty(
           mprisPlayerInterface,

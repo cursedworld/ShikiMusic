@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiki/downloaded_only.dart';
 import 'package:shiki/globals.dart';
+import 'package:shiki/music_spectrum.dart' show musicSpectrumBandCount;
 import 'package:shiki/screens/home_screen.dart';
 import 'package:shiki/widgets/music_visualizer.dart';
 
@@ -175,6 +176,59 @@ void main() {
     expect(calls.length, 10);
     await tester.pumpWidget(const SizedBox.shrink());
   }, variant: _windows);
+
+  for (final (width, maxGap) in [(360, 4), (1280, 6)]) {
+    testWidgets('spectrum bars have small visible gaps at $width px', (
+      tester,
+    ) async {
+      const height = 240;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width.toDouble(), height.toDouble());
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final enabled = ValueNotifier(true);
+      final playing = ValueNotifier(true);
+      addTearDown(enabled.dispose);
+      addTearDown(playing.dispose);
+      _mockCapture(tester, []);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox.expand(
+              child: RepaintBoundary(
+                key: _surface,
+                child: MusicVisualizer(enabled: enabled, playing: playing),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _frame(
+        tester,
+        Float32List(musicSpectrumBandCount)
+          ..fillRange(0, musicSpectrumBandCount, .85),
+      );
+      await tester.pump();
+
+      final pixels = (await _pixels(tester))!;
+      await tester.pumpWidget(const SizedBox.shrink());
+      // Read alpha across a row above the rounded ends of the bars.
+      final row = (height - 14) * width * 4;
+      final gaps = <int>[];
+      var lastPainted = -1;
+      for (var x = 0; x < width; x++) {
+        if (pixels.getUint8(row + 4 * x + 3) < 40) continue;
+        if (lastPainted >= 0 && x > lastPainted + 1) {
+          gaps.add(x - lastPainted - 1);
+        }
+        lastPainted = x;
+      }
+      expect(gaps, hasLength(musicSpectrumBandCount - 1));
+      expect(gaps, everyElement(inInclusiveRange(1, maxGap)));
+    }, variant: _windows);
+  }
 
   testWidgets('bands stay behind the track list and disappear off Home', (
     tester,

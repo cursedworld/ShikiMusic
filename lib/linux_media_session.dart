@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 
+import 'globals.dart' show LoopMode;
 import 'sha256_hex.dart';
 
 const mprisRootInterface = 'org.mpris.MediaPlayer2';
@@ -21,7 +22,7 @@ class LinuxMediaSession extends DBusObject {
 
   final void Function(String action, Duration? position) onAction;
   final ValueChanged<bool> onShuffle;
-  final ValueChanged<String> onRepeat;
+  final ValueChanged<LoopMode> onRepeat;
   final ValueChanged<double> onVolume;
   DBusClient? _connection;
   bool _closed = false;
@@ -29,7 +30,7 @@ class LinuxMediaSession extends DBusObject {
   Duration _position = Duration.zero, _duration = Duration.zero;
   final Map<String, DBusValue> _state = {
     'PlaybackStatus': const DBusString('Stopped'),
-    'LoopStatus': const DBusString('None'),
+    'LoopStatus': const DBusString('Playlist'),
     'Rate': const DBusDouble(1),
     'Shuffle': const DBusBoolean(false),
     'Metadata': DBusDict.stringVariant({}),
@@ -106,7 +107,7 @@ class LinuxMediaSession extends DBusObject {
     required bool canNext,
     required bool canPrevious,
     required bool shuffled,
-    required String loop,
+    required LoopMode loop,
     required double volume,
   }) {
     if (_closed) return;
@@ -132,7 +133,10 @@ class LinuxMediaSession extends DBusObject {
             ? 'Playing'
             : 'Paused',
       ),
-      'LoopStatus': DBusString(loop),
+      'LoopStatus': switch (loop) {
+        LoopMode.list => const DBusString('Playlist'),
+        LoopMode.one => const DBusString('Track'),
+      },
       'Shuffle': DBusBoolean(shuffled),
       'Volume': DBusDouble(volume),
       'Metadata': DBusDict.stringVariant(
@@ -288,10 +292,14 @@ class LinuxMediaSession extends DBusObject {
     }
     if (name == 'Shuffle' && value is DBusBoolean) {
       onShuffle(value.value);
-    } else if (name == 'LoopStatus' &&
-        value is DBusString &&
-        ['None', 'Playlist', 'Track'].contains(value.value)) {
-      onRepeat(value.value);
+    } else if (name == 'LoopStatus' && value is DBusString) {
+      final mode = switch (value.value) {
+        'Playlist' => LoopMode.list,
+        'Track' => LoopMode.one,
+        _ => null,
+      };
+      if (mode == null) return DBusMethodErrorResponse.invalidArgs();
+      onRepeat(mode);
     } else if (name == 'Volume' &&
         value is DBusDouble &&
         value.value.isFinite) {

@@ -40,15 +40,11 @@ void main() {
 
   for (final width in [320.0, 375.0, 460.0, 500.0, 768.0]) {
     testWidgets(
-      'repeat fits mini-player width $width and cycles actual playback modes',
+      'repeat fits mini-player width $width and toggles between two modes',
       (tester) async {
-        final oldMode = loopModeNotifier.value;
         final oldLanguage = languageNotifier.value;
         languageNotifier.value = 'ru';
-        addTearDown(() {
-          loopModeNotifier.value = oldMode;
-          languageNotifier.value = oldLanguage;
-        });
+        addTearDown(() => languageNotifier.value = oldLanguage);
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = Size(width, 812);
         addTearDown(tester.view.resetPhysicalSize);
@@ -93,6 +89,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         final repeat = find.byKey(const ValueKey('mobile_repeat'));
+        final repeatControl = find.descendant(
+          of: repeat,
+          matching: find.byType(IconButton),
+        );
         expect(repeat, findsOneWidget);
         expect(
           find.descendant(
@@ -115,14 +115,15 @@ void main() {
         if (width < 500) {
           expect(tester.getTopLeft(repeat).dy, greaterThan(title.bottom));
         }
-        for (final mode in [LoopMode.list, LoopMode.one, LoopMode.off]) {
+        expect(state.loopMode, LoopMode.list);
+        expect(find.byIcon(Icons.repeat), findsOneWidget);
+        for (final mode in [LoopMode.one, LoopMode.list]) {
           await tester.tap(repeat);
           await tester.pumpAndSettle();
           expect(state.loopMode, mode);
-          expect(loopModeNotifier.value, mode);
           expect(
-            tester.widget<IconButton>(repeat).isSelected,
-            mode != LoopMode.off,
+            tester.widget<IconButton>(repeatControl).isSelected,
+            mode == LoopMode.one,
           );
           expect(
             find.byIcon(mode == LoopMode.one ? Icons.repeat_one : Icons.repeat),
@@ -179,7 +180,7 @@ void main() {
           body: MobilePlaybackControls(
             isFavorite: false,
             isPlaying: false,
-            loopMode: LoopMode.off,
+            loopMode: LoopMode.list,
             isShuffled: false,
             onFavorite: () => calls[0]++,
             onPrevious: () => calls[1]++,

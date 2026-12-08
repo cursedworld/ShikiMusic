@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../globals.dart';
 import '../localization.dart';
-import 'tooltip_labels.dart';
 import '../mobile_motion.dart';
+import 'playback_repeat_button.dart';
+import 'tooltip_labels.dart';
 
 class MobilePlaybackControls extends StatelessWidget {
   const MobilePlaybackControls({
@@ -92,21 +93,11 @@ class MobilePlaybackControls extends StatelessWidget {
           ),
           onPressed: onNext,
         ).keepTooltipLabel(),
-        IconButton(
+        PlaybackRepeatButton(
           key: const ValueKey('mobile_repeat'),
-          tooltip: tr(switch (loopMode) {
-            LoopMode.off => 'repeat_off',
-            LoopMode.list => 'repeat_queue',
-            LoopMode.one => 'repeat_track',
-          }),
-          isSelected: loopMode != LoopMode.off,
-          icon: Icon(
-            loopMode == LoopMode.one ? Icons.repeat_one : Icons.repeat,
-            color: loopMode == LoopMode.off ? Colors.white38 : Colors.redAccent,
-            size: 24,
-          ),
+          mode: loopMode,
           onPressed: onRepeat,
-        ).keepTooltipLabel(),
+        ),
       ],
     ),
   );

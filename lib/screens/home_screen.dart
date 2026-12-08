@@ -87,6 +87,7 @@ import '../widgets/local_music_import_dialog.dart';
 import '../widgets/loudness_analysis_dialog.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/mobile_playback_controls.dart';
+import '../widgets/playback_repeat_button.dart';
 import '../widgets/music_visualizer.dart';
 import '../widgets/now_playing_artist.dart';
 import '../widgets/play_next_panel.dart';
@@ -257,19 +258,7 @@ class MainAppScreenState extends State<MainAppScreen>
         onShuffle: (enabled) {
           if (isShuffled != enabled) toggleShuffle();
         },
-        onRepeat: (mode) {
-          final selected = switch (mode) {
-            'Track' => LoopMode.one,
-            'Playlist' => LoopMode.list,
-            _ => LoopMode.off,
-          };
-          if (!mounted || _stateDisposing) return;
-          setState(() => loopMode = selected);
-          _crossfade?.cancel(allowRetry: true);
-          loopModeNotifier.value = selected;
-          _syncMediaSessionPlayback();
-          unawaited(_saveState());
-        },
+        onRepeat: _setLoopMode,
         onVolume: (value) {
           if (!mounted || _stateDisposing) return;
           setState(() => volume = value);
@@ -334,7 +323,7 @@ class MainAppScreenState extends State<MainAppScreen>
         if (isPlaying) pauseTrack();
       case 'stop':
         if (Platform.isLinux) {
-          _stopPlaybackAtQueueEnd();
+          _stopPlayback();
           seekTo(Duration.zero);
         } else if (isPlaying) {
           pauseTrack();
@@ -375,11 +364,7 @@ class MainAppScreenState extends State<MainAppScreen>
       canNext: _canPlayNext,
       canPrevious: true,
       shuffled: isShuffled,
-      loop: switch (loopMode) {
-        LoopMode.off => 'None',
-        LoopMode.list => 'Playlist',
-        LoopMode.one => 'Track',
-      },
+      loop: loopMode,
       volume: volume,
     );
   }
@@ -421,7 +406,6 @@ class MainAppScreenState extends State<MainAppScreen>
         position: currentPositionNotifier.value,
         speed: 1.0,
         repeatMode: switch (loopMode) {
-          LoopMode.off => fms.MediaRepeatMode.none,
           LoopMode.list => fms.MediaRepeatMode.all,
           LoopMode.one => fms.MediaRepeatMode.one,
         },
@@ -566,7 +550,7 @@ class MainAppScreenState extends State<MainAppScreen>
   Future<void> _playlistReorderTail = Future<void>.value();
   bool _pickingPlaylistBackground = false;
   int? discordStart;
-  LoopMode loopMode = LoopMode.off;
+  LoopMode loopMode = LoopMode.list;
   int navId = 0;
   final trackSelection = TrackSelection();
   Future<void> _favoritesTail = Future<void>.value();
@@ -2078,21 +2062,15 @@ class MainAppScreenState extends State<MainAppScreen>
     return true;
   }
 
-  /// Cycle through loop modes and sync the global notifier.
-  void toggleLoopMode() {
-    setState(() {
-      if (loopMode == LoopMode.off) {
-        loopMode = LoopMode.list;
-      } else if (loopMode == LoopMode.list) {
-        loopMode = LoopMode.one;
-      } else {
-        loopMode = LoopMode.off;
-      }
-    });
+  void toggleLoopMode() =>
+      _setLoopMode(loopMode == LoopMode.one ? LoopMode.list : LoopMode.one);
+
+  void _setLoopMode(LoopMode mode) {
+    if (_stateDisposing || loopMode == mode) return;
+    setState(() => loopMode = mode);
     _crossfade?.cancel(allowRetry: true);
-    loopModeNotifier.value = loopMode;
     _syncMediaSessionPlayback();
-    _saveState();
+    unawaited(_saveState());
   }
 
   /// Build dark gradient colors from accent color via HSL.
@@ -2879,7 +2857,7 @@ class MainAppScreenState extends State<MainAppScreen>
       final data = {
         'volume': volume,
         'volumeBeforeMute': _volumeBeforeMute,
-        'loopMode': loopMode.index,
+        'loopMode': loopMode.storedValue,
         'playingPlaylistId': playingPlaylistId,
         'position': currentPositionNotifier.value.inMilliseconds,
         ..._playbackOrder.snapshot(),
@@ -2911,12 +2889,7 @@ class MainAppScreenState extends State<MainAppScreen>
           volume = savedVolume.toDouble();
           await _setPlaybackVolume(volume);
         }
-        final savedLoopMode = data['loopMode'];
-        if (savedLoopMode is int &&
-            savedLoopMode >= 0 &&
-            savedLoopMode < LoopMode.values.length) {
-          loopMode = LoopMode.values[savedLoopMode];
-        }
+        loopMode = LoopMode.fromStoredValue(data['loopMode']);
         final savedQueue = data['playingQueue'];
         if (revisionBeforeRead != _trackRevision ||
             savedQueue is! List ||
@@ -2941,7 +2914,6 @@ class MainAppScreenState extends State<MainAppScreen>
         }
         if (_playbackOrder.current == null) return;
         isShuffledNotifier.value = isShuffled;
-        loopModeNotifier.value = loopMode;
         playingPlaylistId = data['playingPlaylistId'] is int
             ? data['playingPlaylistId'] as int
             : null;
@@ -5670,7 +5642,7 @@ class MainAppScreenState extends State<MainAppScreen>
       );
       if (next == null) {
         _statistics?.endTrack();
-        _stopPlaybackAtQueueEnd();
+        _stopPlayback();
       } else {
         _advancePlayback(next, handoff: handoff);
       }
@@ -6047,7 +6019,7 @@ class MainAppScreenState extends State<MainAppScreen>
     if (next != null) {
       _advancePlayback(next);
     } else {
-      _stopPlaybackAtQueueEnd();
+      _stopPlayback();
     }
   }
 
@@ -6057,10 +6029,7 @@ class MainAppScreenState extends State<MainAppScreen>
       seekTo(Duration.zero);
       return;
     }
-    final previous = _playbackOrder.previous(
-      loopMode,
-      isPlayable: _playbackAvailability,
-    );
+    final previous = _playbackOrder.previous(isPlayable: _playbackAvailability);
     if (previous == null) {
       seekTo(Duration.zero);
     } else {
@@ -6262,7 +6231,7 @@ class MainAppScreenState extends State<MainAppScreen>
         audioUrl = resolved.toString();
       }
       if (!await _setPlaybackSource(localAudio, audioUrl)) {
-        if (_isCurrentTrackRevision(trackRevision)) _stopPlaybackAtQueueEnd();
+        if (_isCurrentTrackRevision(trackRevision)) _stopPlayback();
         return;
       }
     } catch (error) {
@@ -6414,7 +6383,7 @@ class MainAppScreenState extends State<MainAppScreen>
     }
   }
 
-  void _stopPlaybackAtQueueEnd() {
+  void _stopPlayback() {
     _linuxPlaybackStopped = true;
     final revision = ++_transportRevision;
     _crossfade?.cancel();
@@ -8275,23 +8244,10 @@ class MainAppScreenState extends State<MainAppScreen>
                         onPressed: toggleShuffle,
                       ).keepTooltipLabel(),
                       const SizedBox(width: 5),
-                      IconButton(
-                        icon: Icon(
-                          loopMode == LoopMode.one
-                              ? Icons.repeat_one
-                              : Icons.repeat,
-                          color: loopMode != LoopMode.off
-                              ? Colors.redAccent
-                              : Colors.white54,
-                          size: 24,
-                        ),
-                        tooltip: tr(switch (loopMode) {
-                          LoopMode.off => 'repeat_off',
-                          LoopMode.list => 'repeat_queue',
-                          LoopMode.one => 'repeat_track',
-                        }),
+                      PlaybackRepeatButton(
+                        mode: loopMode,
                         onPressed: toggleLoopMode,
-                      ).keepTooltipLabel(),
+                      ),
                     ],
                   ),
                 ),

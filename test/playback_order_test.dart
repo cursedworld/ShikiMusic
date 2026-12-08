@@ -9,7 +9,7 @@ Map<String, Object> _track(int id) => {'id': id, 'title': 'Track $id'};
 
 int? _next(
   PlaybackOrder order, {
-  LoopMode loop = LoopMode.off,
+  LoopMode loop = LoopMode.list,
   bool automatic = true,
   int? starting,
 }) {
@@ -23,6 +23,35 @@ int? _next(
 }
 
 void main() {
+  test('saved repeat codes stay stable after removing the off mode', () {
+    expect(LoopMode.values.map((mode) => mode.storedValue), [1, 2]);
+    for (final value in [null, 0, 1, 99, '2', 2.0]) {
+      expect(LoopMode.fromStoredValue(value), LoopMode.list, reason: '$value');
+    }
+    expect(LoopMode.fromStoredValue(2), LoopMode.one);
+  });
+
+  test('manual Next and Previous wrap in both repeat modes', () {
+    for (final mode in LoopMode.values) {
+      final order = PlaybackOrder()..reset([_track(1), _track(2)], 1);
+      expect(_next(order, loop: mode, automatic: false), 1);
+      expect(order.previous()?.trackId, 2);
+    }
+  });
+
+  test(
+    'a single playable track loops, but an empty queue has no next track',
+    () {
+      final order = PlaybackOrder();
+      for (final mode in LoopMode.values) {
+        expect(order.next(mode, automatic: true), isNull);
+      }
+      order.reset([_track(1)], 0);
+      expect(_next(order), 1);
+      expect(_next(order, loop: LoopMode.one), 1);
+    },
+  );
+
   test(
     'local-only traversal skips missing base tracks and insertions without deleting them',
     () {
@@ -32,26 +61,29 @@ void main() {
       bool available(PlaybackEntry entry) => {1, 3, -1}.contains(entry.trackId);
 
       final insertion = order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         isPlayable: available,
       )!;
       expect(insertion.entry.trackId, -1);
       order.take(insertion, skipUnavailable: true);
       final third = order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         isPlayable: available,
       )!;
       expect(third.entry.trackId, 3);
       order.take(third, skipUnavailable: true);
       expect(
-        order.next(LoopMode.off, automatic: true, isPlayable: available),
-        isNull,
+        order
+            .next(LoopMode.list, automatic: true, isPlayable: available)
+            ?.entry
+            .trackId,
+        1,
       );
       expect(order.baseTracks, base);
       expect(order.insertions.map((entry) => entry.trackId), [5]);
-      expect(order.next(LoopMode.off, automatic: true)?.entry.trackId, 5);
+      expect(order.next(LoopMode.list, automatic: true)?.entry.trackId, 5);
     },
   );
 
@@ -63,8 +95,11 @@ void main() {
       bool available(PlaybackEntry entry) => entry.trackId == 2;
 
       expect(
-        order.next(LoopMode.one, automatic: true, isPlayable: available),
-        isNull,
+        order
+            .next(LoopMode.one, automatic: true, isPlayable: available)
+            ?.entry
+            .trackId,
+        2,
       );
       final wrap = order.next(
         LoopMode.list,
@@ -80,10 +115,12 @@ void main() {
       )!;
       expect(repeat.lane, PlaybackLane.repeat);
       expect(repeat.entry.trackId, 2);
-      expect(
-        order.next(LoopMode.list, automatic: true, isPlayable: (_) => false),
-        isNull,
-      );
+      for (final mode in LoopMode.values) {
+        expect(
+          order.next(mode, automatic: true, isPlayable: (_) => false),
+          isNull,
+        );
+      }
     },
   );
 
@@ -95,18 +132,21 @@ void main() {
       expect([_next(order), _next(order), _next(order)], [2, 3, 4]);
       bool available(PlaybackEntry entry) => entry.trackId.isOdd;
 
-      expect(order.previous(LoopMode.off, isPlayable: available)?.trackId, 3);
-      expect(order.previous(LoopMode.off, isPlayable: available)?.trackId, 1);
+      expect(order.previous(isPlayable: available)?.trackId, 3);
+      expect(order.previous(isPlayable: available)?.trackId, 1);
       final redo = order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         isPlayable: available,
       )!;
       expect(redo.entry.trackId, 3);
       order.take(redo, skipUnavailable: true);
       expect(
-        order.next(LoopMode.off, automatic: true, isPlayable: available),
-        isNull,
+        order
+            .next(LoopMode.list, automatic: true, isPlayable: available)
+            ?.entry
+            .trackId,
+        1,
       );
     },
   );
@@ -117,13 +157,13 @@ void main() {
       final order = PlaybackOrder()..reset([_track(1), _track(2)], 0);
       order.insertNext([_track(3), _track(4)]);
       final local = order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         isPlayable: (entry) => entry.trackId != 3,
       )!;
       expect(local.entry.trackId, 4);
       final handoff = order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         alreadyStarting: local.entry.slot,
       )!;
@@ -144,10 +184,10 @@ void main() {
       expect(order.current?.trackId, 2);
       expect(order.baseTracks.map((track) => track['id']), [2, 3]);
       expect(order.insertions.map((entry) => entry.trackId), [4]);
-      expect(order.previous(LoopMode.off), isNull);
       final restored = PlaybackOrder()
         ..restore(jsonDecode(jsonEncode(order.snapshot())) as Map);
-      expect([_next(restored), _next(restored), _next(restored)], [4, 3, null]);
+      expect([_next(restored), _next(restored), _next(restored)], [4, 3, 2]);
+      expect(order.previous()?.trackId, 3);
     },
   );
 
@@ -169,7 +209,7 @@ void main() {
       order.removeTracks((track) => track['id'] == -1);
       expect(order.current?.trackId, 3);
       expect(order.baseTracks.map((track) => track['id']), [3]);
-      expect([_next(order), _next(order)], [4, null]);
+      expect([_next(order), _next(order)], [4, 3]);
     },
   );
 
@@ -179,11 +219,11 @@ void main() {
       final order = PlaybackOrder()
         ..reset([_track(-1), _track(2), _track(3)], 0);
       expect([_next(order), _next(order)], [2, 3]);
-      expect(order.previous(LoopMode.off)?.trackId, 2);
-      expect(order.previous(LoopMode.off)?.trackId, -1);
+      expect(order.previous()?.trackId, 2);
+      expect(order.previous()?.trackId, -1);
       order.removeTracks((track) => track['id'] == -1);
       expect(order.current?.trackId, 2);
-      expect([_next(order), _next(order)], [3, null]);
+      expect([_next(order), _next(order)], [3, 2]);
     },
   );
 
@@ -196,7 +236,7 @@ void main() {
     expect([for (var i = 0; i < 4; i++) _next(order)], [4, 5, 2, 3]);
     expect(order.insertionCount, 0);
     expect(order.baseTracks, base);
-    expect(_next(order), isNull);
+    expect(_next(order), 1);
   });
 
   test('later groups go first; duplicate track IDs have independent slots', () {
@@ -234,15 +274,15 @@ void main() {
         ..reset([_track(1), _track(2), _track(3)], 0);
       order.insertNext([_track(4), _track(5)]);
       expect([_next(order), _next(order), _next(order)], [4, 5, 2]);
-      expect(order.previous(LoopMode.off)?.trackId, 5);
-      expect(order.previous(LoopMode.off)?.trackId, 4);
+      expect(order.previous()?.trackId, 5);
+      expect(order.previous()?.trackId, 4);
       expect(order.insertionCount, 0);
       order.insertNext([_track(6)]);
       expect([for (var i = 0; i < 4; i++) _next(order)], [6, 5, 2, 3]);
-      expect(order.previous(LoopMode.off)?.trackId, 2);
-      expect(order.previous(LoopMode.off)?.trackId, 5);
-      expect(order.previous(LoopMode.off)?.trackId, 6);
-      expect(order.previous(LoopMode.off)?.trackId, 4);
+      expect(order.previous()?.trackId, 2);
+      expect(order.previous()?.trackId, 5);
+      expect(order.previous()?.trackId, 6);
+      expect(order.previous()?.trackId, 4);
     },
   );
 
@@ -251,9 +291,9 @@ void main() {
     () {
       final order = PlaybackOrder()
         ..reset([_track(1), _track(2), _track(3)], 2);
-      expect(order.previous(LoopMode.off)?.trackId, 2);
+      expect(order.previous()?.trackId, 2);
       expect(_next(order), 3);
-      expect(order.previous(LoopMode.off)?.trackId, 2);
+      expect(order.previous()?.trackId, 2);
     },
   );
 
@@ -261,7 +301,7 @@ void main() {
     final order = PlaybackOrder()..reset([_track(1), _track(2), _track(3)], 0);
     order.insertNext([_track(4), _track(5)]);
     expect(_next(order), 4);
-    expect(order.previous(LoopMode.off)!.trackId, 1);
+    expect(order.previous()!.trackId, 1);
     order.insertNext([_track(6), _track(7)]);
     final restored = PlaybackOrder()
       ..restore(jsonDecode(jsonEncode(order.snapshot())) as Map);
@@ -273,12 +313,12 @@ void main() {
     () {
       final order = PlaybackOrder()
         ..reset([_track(1), _track(2), _track(3)], 0);
-      final reserved = order.next(LoopMode.off, automatic: true)!.entry;
+      final reserved = order.next(LoopMode.list, automatic: true)!.entry;
       order.insertNext([_track(4), _track(5)], alreadyStarting: reserved.slot);
       expect(
         order
             .next(
-              LoopMode.off,
+              LoopMode.list,
               automatic: false,
               alreadyStarting: reserved.slot,
             )
@@ -323,7 +363,7 @@ void main() {
     expect(order.current, same(active));
     expect(order.baseIndex, 2);
     expect(order.baseTracks[2], same(second));
-    expect(order.previous(LoopMode.off)?.slot, slot);
+    expect(order.previous()?.slot, slot);
     expect(order.insertions.single.trackId, 5);
     expect([_next(order), _next(order), _next(order)], [4, 5, 3]);
   });
@@ -335,8 +375,8 @@ void main() {
     expect(order.discardFailedInsertion(order.current!), isTrue);
     expect(order.current?.trackId, 1);
     expect([_next(order), _next(order)], [5, 2]);
-    expect(order.previous(LoopMode.off)?.trackId, 5);
-    expect(order.previous(LoopMode.off)?.trackId, 1);
+    expect(order.previous()?.trackId, 5);
+    expect(order.previous()?.trackId, 1);
     expect(order.discardFailedInsertion(order.current!), isFalse);
   });
 
@@ -348,7 +388,7 @@ void main() {
       final sameRecording = _track(8);
       order.insertNext([sameRecording, sameRecording]);
       expect([_next(order), _next(order), _next(order)], [8, 8, 2]);
-      expect(order.previous(LoopMode.off)?.trackId, 8);
+      expect(order.previous()?.trackId, 8);
       order.insertNext([_track(9)]);
       final disk = jsonDecode(jsonEncode(order.snapshot())) as Map;
       final restored = PlaybackOrder()..restore(disk);
@@ -356,7 +396,7 @@ void main() {
       expect(restored.current?.inserted, isTrue);
       expect(restored.current?.trackId, 8);
       final restoredSlot = restored.current?.slot;
-      expect(restored.previous(LoopMode.off)?.trackId, 8);
+      expect(restored.previous()?.trackId, 8);
       expect(restored.current?.slot, isNot(restoredSlot));
       expect([for (var i = 0; i < 4; i++) _next(restored)], [9, 8, 2, 3]);
     },
@@ -393,9 +433,9 @@ void main() {
     _next(order);
     order.reset([_track(3), _track(4)], 0);
     expect(order.insertionCount, 0);
-    expect(order.previous(LoopMode.off), isNull);
     expect(order.snapshot().containsKey('queueSession'), isFalse);
-    expect(_next(order), 4);
+    expect(order.previous()?.trackId, 4);
+    expect(_next(order), 3);
   });
 
   test(

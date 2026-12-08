@@ -183,7 +183,7 @@ void main() {
         'taskbar_play',
         'taskbar_next',
         'open_lyrics',
-        'repeat_off',
+        'repeat_queue',
       ]) {
         expect(find.byTooltip(tr(key)), findsOneWidget);
       }

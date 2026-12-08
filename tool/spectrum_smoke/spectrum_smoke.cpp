@@ -65,8 +65,8 @@ bool CheckDynamics() {
             << " louder-note contrast=" << contrast << " tail=" << tail / steady
             << " quiet-note level=" << quiet[Peak(quiet)]
             << " silence=" << end << "\n";
-  return steady > 0.5f && attack > 0.88f * steady && contrast > 0.10f &&
-         tail > 0.05f * steady && tail < 0.32f * steady &&
+  return steady > 0.5f && attack > 0.94f * steady && contrast > 0.10f &&
+         tail > 0.05f * steady && tail < 0.22f * steady &&
          quiet[Peak(quiet)] > 0.26f && end == 0;
 }
 

@@ -233,25 +233,14 @@ class PlaybackOrder {
       final entry = _pending[index];
       if (canPlay(entry)) return (entry: entry, lane: PlaybackLane.insertion);
     }
-    for (var index = _baseIndex + 1; index < _base.length; index++) {
-      final entry = _base[index];
+    for (var step = 1; step <= _base.length; step++) {
+      final entry = _base[(_baseIndex + step) % _base.length];
       if (canPlay(entry)) return (entry: entry, lane: PlaybackLane.base);
-    }
-    if (loop == LoopMode.list || (!automatic && loop == LoopMode.one)) {
-      for (
-        var index = 0;
-        index <= _baseIndex && index < _base.length;
-        index++
-      ) {
-        final entry = _base[index];
-        if (canPlay(entry)) return (entry: entry, lane: PlaybackLane.base);
-      }
     }
     return null;
   }
 
   void take(PlaybackMove move, {bool skipUnavailable = false}) {
-    if (move.lane == PlaybackLane.repeat) return;
     switch (move.lane) {
       case PlaybackLane.insertion:
         final index = skipUnavailable
@@ -282,8 +271,7 @@ class PlaybackOrder {
     _current = move.entry;
   }
 
-  PlaybackEntry? previous(
-    LoopMode loop, {
+  PlaybackEntry? previous({
     bool Function(PlaybackEntry)? isPlayable,
   }) {
     final active = _current;
@@ -298,8 +286,7 @@ class PlaybackOrder {
     }
     final index = _baseIndexBySlot[active.slot];
     if (index == null) return null;
-    final count = loop == LoopMode.off ? index : _base.length;
-    for (var step = 1; step <= count; step++) {
+    for (var step = 1; step <= _base.length; step++) {
       final previous = (index - step) % _base.length;
       final entry = _base[previous];
       if (!canPlay(entry)) continue;

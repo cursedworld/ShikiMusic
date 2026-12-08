@@ -261,7 +261,7 @@ void main() {
     CrossfadeSource? nextSource() {
       final entry = order
           .next(
-            LoopMode.off,
+            LoopMode.list,
             automatic: true,
             alreadyStarting: crossfade.audibleSource?.slot,
           )
@@ -298,14 +298,14 @@ void main() {
     expect(deck.disposals, 0);
     order.take(
       order.next(
-        LoopMode.off,
+        LoopMode.list,
         automatic: true,
         alreadyStarting: handoff.source.slot,
       )!,
     );
     expect(order.current!.trackId, 2);
     for (final id in [4, 5, 3]) {
-      final move = order.next(LoopMode.off, automatic: true)!;
+      final move = order.next(LoopMode.list, automatic: true)!;
       order.take(move);
       expect(order.current!.trackId, id);
     }

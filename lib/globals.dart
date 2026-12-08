@@ -14,7 +14,17 @@ import 'track_transition_mode.dart';
 
 // ── Enums ──────────────────────────────────────────────────────────────────
 
-enum LoopMode { off, list, one }
+enum LoopMode {
+  list(1),
+  one(2);
+
+  const LoopMode(this.storedValue);
+  final int storedValue;
+
+  // Keep the old on-disk indices: legacy 0 now means queue repeat.
+  static LoopMode fromStoredValue(Object? value) =>
+      value is int && value == one.storedValue ? one : list;
+}
 
 // ── Models ─────────────────────────────────────────────────────────────────
 
@@ -40,7 +50,6 @@ String globalLocalPath = "";
 
 ValueNotifier<bool> isPlayingNotifier = ValueNotifier(false);
 ValueNotifier<bool> isShuffledNotifier = ValueNotifier(false);
-ValueNotifier<LoopMode> loopModeNotifier = ValueNotifier(LoopMode.off);
 ValueNotifier<Color> accentColorNotifier = ValueNotifier(
   const Color(0xFFFF5252),
 );

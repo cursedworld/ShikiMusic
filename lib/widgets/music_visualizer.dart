@@ -152,8 +152,8 @@ class _SpectrumPainter extends CustomPainter {
     final bottom = size.height - 4;
     final height = math.min(210.0, size.height * .32);
     final left = math.min(30.0, size.width * .07);
-    final stride = math.min(540.0, size.width * .66) / bands.length;
-    final width = math.min(6.0, stride * .48);
+    final stride = math.min(9.0, size.width * .42 / bands.length);
+    final width = stride * .55;
     final paint = Paint()
       ..shader = ui.Gradient.linear(
         Offset(0, bottom - height),
