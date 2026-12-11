@@ -13,7 +13,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shiki/globals.dart';
+import 'package:shiki/localization.dart';
 import 'package:shiki/screens/artist_screen.dart';
+
+const _previewFont = String.fromEnvironment('SHIKI_UI_FONT');
+const _previewFontFamily = 'ArtistFixture';
 
 Future<void> settleImages(WidgetTester tester) async {
   for (var attempt = 0; attempt < 100; attempt++) {
@@ -26,11 +30,30 @@ Future<void> settleImages(WidgetTester tester) async {
   fail('Local images did not finish loading.');
 }
 
+Future<void> saveArtistPreview(WidgetTester tester, String name) async {
+  const directory = String.fromEnvironment('SHIKI_UI_PREVIEW_DIR');
+  if (directory.isEmpty) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('artist_preview')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final target = File('$directory/$name.png');
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(bytes!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
 void main() {
   setUpAll(() async {
     // Optional local fonts make generated previews readable; CI needs no fonts.
     for (final font in [
-      ('Roboto', const String.fromEnvironment('SHIKI_UI_FONT')),
+      (_previewFontFamily, _previewFont),
       ('MaterialIcons', const String.fromEnvironment('SHIKI_UI_ICON_FONT')),
     ]) {
       if (font.$2.isEmpty) continue;
@@ -117,8 +140,16 @@ void main() {
     ValueChanged<List<dynamic>>? onPlayNext,
     void Function(dynamic)? onDeleteDownloadedTrack,
     Map<String, dynamic>? initialArtistData,
+    TransitionBuilder? builder,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
+    builder: builder,
+    theme: _previewFont.isEmpty
+        ? null
+        : ThemeData(
+            brightness: Brightness.dark,
+            fontFamily: _previewFontFamily,
+          ),
     home: ArtistScreen(
       artistId: 7,
       artistName: 'Artist',
@@ -149,6 +180,203 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
+
+  const lastAlbumTitle =
+      'Последний альбом с длинным названием на несколько строк';
+
+  List<Map<String, dynamic>> albumTracks(int count) => [
+    for (var i = 0; i < count; i++)
+      track(2000 + i, 'Track ${i + 1}')
+        ..['album'] = {
+          'id': 2000 + i,
+          'title': i == count - 1 ? lastAlbumTitle : 'Album ${i + 1}',
+          'artist': {'id': 7, 'name': 'Artist'},
+        },
+  ];
+
+  final albumList = find.byWidgetPredicate(
+    (w) => w is ListView && w.scrollDirection == Axis.horizontal,
+  );
+  final previousAlbums = find.widgetWithIcon(
+    IconButton,
+    Icons.chevron_left_rounded,
+  );
+  final nextAlbums = find.widgetWithIcon(
+    IconButton,
+    Icons.chevron_right_rounded,
+  );
+
+  void expectLastAlbumInView(WidgetTester tester, int count) {
+    final card = tester.getRect(
+      find.byKey(ValueKey('artist_album_${1999 + count}')),
+    );
+    final viewport = tester.getRect(albumList);
+    expect(card.left, greaterThanOrEqualTo(viewport.left));
+    expect(card.right, lessThanOrEqualTo(viewport.right));
+    expect(card.bottom, lessThanOrEqualTo(viewport.bottom));
+  }
+
+  testWidgets(
+    'desktop arrows reveal the whole last album and return to the start',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(768, 1000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = MockClient((_) async => http.Response('{}', 404));
+      addTearDown(client.close);
+      final tracks = albumTracks(17);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('artist_preview'),
+          child: screen(client: client, getTracks: () => tracks),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<IconButton>(previousAlbums).onPressed, isNull);
+      expect(
+        tester.getBottomRight(nextAlbums).dy,
+        lessThanOrEqualTo(tester.getTopLeft(albumList).dy),
+      );
+      final before = tester
+          .getTopLeft(find.byKey(const ValueKey('artist_album_2000')))
+          .dx;
+      for (var i = 0; i < 8; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        if (FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<IconButton>() ==
+            tester.widget(nextAlbums)) {
+          break;
+        }
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(previousAlbums).onPressed, isNotNull);
+
+      for (
+        var i = 0;
+        i < 8 && tester.widget<IconButton>(nextAlbums).onPressed != null;
+        i++
+      ) {
+        await tester.tap(nextAlbums);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<IconButton>(nextAlbums).onPressed, isNull);
+      expectLastAlbumInView(tester, tracks.length);
+      await saveArtistPreview(tester, 'artist_albums_end');
+      for (
+        var i = 0;
+        i < 8 && tester.widget<IconButton>(previousAlbums).onPressed != null;
+        i++
+      ) {
+        await tester.tap(previousAlbums);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<IconButton>(previousAlbums).onPressed, isNull);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('artist_album_2000'))).dx,
+        before,
+      );
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'album arrows follow overflow after resizing the desktop window',
+    (tester) async {
+      largeViewport(tester);
+      final client = MockClient((_) async => http.Response('{}', 404));
+      addTearDown(client.close);
+      final tracks = albumTracks(6);
+      final oldLanguage = languageNotifier.value;
+      addTearDown(() => languageNotifier.value = oldLanguage);
+      await tester.pumpWidget(screen(client: client, getTracks: () => tracks));
+      await tester.pumpAndSettle();
+      expect(nextAlbums, findsNothing);
+
+      tester.view.physicalSize = const Size(620, 1000);
+      for (final (lang, previous, next) in [
+        ('ru', 'Предыдущие альбомы', 'Следующие альбомы'),
+        ('en', 'Previous albums', 'Next albums'),
+        ('ja', '前のアルバムへ', '次のアルバムへ'),
+      ]) {
+        languageNotifier.value = lang;
+        libraryChanges.notifyListeners();
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(previousAlbums).tooltip, previous);
+        expect(tester.widget<IconButton>(nextAlbums).tooltip, next);
+      }
+      await tester.tap(nextAlbums);
+      await tester.pumpAndSettle();
+      expectLastAlbumInView(tester, tracks.length);
+      expect(tester.widget<IconButton>(nextAlbums).onPressed, isNull);
+
+      tester.view.physicalSize = const Size(1440, 1000);
+      await tester.pumpAndSettle();
+      expect(previousAlbums, findsNothing);
+      expect(nextAlbums, findsNothing);
+      expectLastAlbumInView(tester, tracks.length);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'on Android a swipe reveals the entire last album and its full title',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 1100);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = MockClient((_) async => http.Response('{}', 404));
+      addTearDown(client.close);
+      final tracks = albumTracks(12);
+      await tester.pumpWidget(
+        screen(
+          client: client,
+          getTracks: () => tracks,
+          builder: (context, child) => TooltipVisibility(
+            visible: false,
+            child: MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(previousAlbums, findsNothing);
+      expect(nextAlbums, findsNothing);
+      for (var i = 0; i < 10; i++) {
+        await tester.drag(albumList, const Offset(-230, 0));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<Text>(find.text(lastAlbumTitle)).maxLines, 2);
+      expectLastAlbumInView(tester, tracks.length);
+      await tester.tap(find.byKey(const ValueKey('artist_album_2011')));
+      await tester.pumpAndSettle();
+      final title = find.text('${tr('albums_title')}: $lastAlbumTitle');
+      expect(
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+      );
+      expect(tester.getSize(title).width, greaterThan(250));
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('artist_track_2011')),
+        180,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.text('Track 12'), findsOneWidget);
+      expect(find.text('Track 1'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets('desktop density changes artist tracks but not album cards', (
     tester,
@@ -798,27 +1026,7 @@ void main() {
           lessThanOrEqualTo(780),
         );
         expect(tester.takeException(), isNull);
-        const previewDirectory = String.fromEnvironment('SHIKI_UI_PREVIEW_DIR');
-        if (previewDirectory.isNotEmpty) {
-          final boundary = tester.renderObject<RenderRepaintBoundary>(
-            find.byKey(const ValueKey('artist_preview')),
-          );
-          await tester.runAsync(() async {
-            final image = await boundary.toImage(pixelRatio: 1);
-            try {
-              final bytes = await image.toByteData(
-                format: ui.ImageByteFormat.png,
-              );
-              final target = File(
-                '$previewDirectory/artist_${width.toInt()}.png',
-              );
-              await target.parent.create(recursive: true);
-              await target.writeAsBytes(bytes!.buffer.asUint8List());
-            } finally {
-              image.dispose();
-            }
-          });
-        }
+        await saveArtistPreview(tester, 'artist_${width.toInt()}');
         if (width == 375) {
           final expand = find.byKey(const ValueKey('artist_bio_expand'));
           expect(expand, findsOneWidget);

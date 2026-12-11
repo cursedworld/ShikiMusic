@@ -19,6 +19,7 @@ import '../server_config.dart';
 import '../sha256_hex.dart';
 import '../track_details.dart';
 import '../track_selection.dart';
+import '../widgets/artist_album_rail.dart';
 import '../widgets/track_selection_bar.dart';
 import '../widgets/play_next_panel.dart';
 import '../widgets/local_music_import_dialog.dart';
@@ -360,7 +361,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
     return name.isEmpty ? widget.artistName : name;
   }
 
-  List<dynamic> _getArtistAlbums() {
+  List<Map<String, dynamic>> _getArtistAlbums() {
     // Derive the discography from fresh tracks so old album snapshots cannot
     // keep renamed or reassigned songs on the open artist screen.
     final tracks = _getArtistTracks();
@@ -539,255 +540,37 @@ class _ArtistScreenState extends State<ArtistScreen> {
                   if (bio.isNotEmpty)
                     SliverToBoxAdapter(child: _buildBiography(bio, accent)),
 
-                  // ── Albums Discography Carousel ──
-                  if (albums.isNotEmpty) ...[
+                  if (albums.isNotEmpty)
                     SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-                        child: Text(
-                          tr('artist_albums'),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                      key: const ValueKey('artist_album_rail'),
+                      child: ArtistAlbumRail(
+                        albums: albums,
+                        trackCount: tracks.length,
+                        selectedAlbumId: _selectedAlbumId,
+                        accent: accent,
+                        onSelect: (albumId) => setState(() {
+                          _selection.clear();
+                          _selectedAlbumId = _selectedAlbumId == albumId
+                              ? null
+                              : albumId;
+                        }),
                       ),
                     ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: 170,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          itemCount: albums.length + 1,
-                          itemBuilder: (ctx, i) {
-                            if (i == 0) {
-                              final isAllSelected = _selectedAlbumId == null;
-                              return GestureDetector(
-                                onTap: () => setState(() {
-                                  _selectedAlbumId = null;
-                                  _selection.clear();
-                                }),
-                                child: Container(
-                                  width: 120,
-                                  margin: const EdgeInsets.only(right: 14),
-                                  decoration: BoxDecoration(
-                                    color: isAllSelected
-                                        ? accent.withValues(alpha: 0.10)
-                                        : Colors.white.withValues(alpha: 0.05),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: isAllSelected
-                                          ? accent
-                                          : Colors.white12,
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.library_music,
-                                        color: isAllSelected
-                                            ? accent
-                                            : Colors.white54,
-                                        size: 38,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        tr('artist_all_tracks'),
-                                        style: TextStyle(
-                                          color: isAllSelected
-                                              ? Colors.white
-                                              : Colors.white70,
-                                          fontWeight: isAllSelected
-                                              ? FontWeight.bold
-                                              : FontWeight.normal,
-                                          fontSize: 12,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                      Text(
-                                        '${tracks.length} ${tr('artist_tracks_count')}',
-                                        style: const TextStyle(
-                                          color: Colors.white38,
-                                          fontSize: 10,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }
 
-                            final album = albums[i - 1];
-                            final aId = album['id'] as int?;
-                            final isSelected = _selectedAlbumId == aId;
-                            final coverUrl = album['cover']?.toString();
-                            final albumTracks =
-                                album['tracks'] as List<dynamic>? ?? [];
-                            final ImageProvider? coverProvider =
-                                coverUrl == null || coverUrl.isEmpty
-                                ? null
-                                : albumTracks.isNotEmpty
-                                ? getPictureProvider(albumTracks.first)
-                                : downloadedOnly.value
-                                ? null
-                                : NetworkImage(
-                                    coverUrl.startsWith('http')
-                                        ? coverUrl
-                                        : configuredServerUri(
-                                            coverUrl,
-                                          ).toString(),
-                                  );
-
-                            return GestureDetector(
-                              onTap: () => setState(() {
-                                _selection.clear();
-                                if (_selectedAlbumId == aId) {
-                                  _selectedAlbumId = null; // Toggle off
-                                } else {
-                                  _selectedAlbumId = aId;
-                                }
-                              }),
-                              child: Container(
-                                width: 120,
-                                margin: const EdgeInsets.only(right: 14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Container(
-                                        width: 120,
-                                        height: 120,
-                                        decoration: BoxDecoration(
-                                          border: Border.all(
-                                            color: isSelected
-                                                ? accent
-                                                : Colors.white12,
-                                            width: isSelected ? 2 : 1,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                          color: Colors.white10,
-                                          image: coverProvider != null
-                                              ? DecorationImage(
-                                                  image: coverThumbnail(
-                                                    context,
-                                                    coverProvider,
-                                                    120,
-                                                  ),
-                                                  fit: BoxFit.cover,
-                                                )
-                                              : null,
-                                        ),
-                                        child: coverProvider == null
-                                            ? const Icon(
-                                                Icons.album,
-                                                color: Colors.white38,
-                                                size: 40,
-                                              )
-                                            : null,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      album['title'] ?? '',
-                                      style: TextStyle(
-                                        color: isSelected
-                                            ? accent
-                                            : Colors.white,
-                                        fontWeight: isSelected
-                                            ? FontWeight.bold
-                                            : FontWeight.w500,
-                                        fontSize: 12,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    Text(
-                                      '${albumTracks.length} ${tr('artist_tracks_count')}',
-                                      style: const TextStyle(
-                                        color: Colors.white38,
-                                        fontSize: 10,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-
-                  // ── Tracks List Header ──
                   SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _selectedAlbumId == null
-                                  ? tr('artist_all_tracks')
-                                  : '${tr('albums_title')}: ${_getAlbumTitle(_selectedAlbumId, albums)}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${filteredTracks.length} ${tr('artist_tracks_count')}',
-                                style: const TextStyle(
-                                  color: Colors.white38,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              if (widget.onDownloadAlbum != null &&
-                                  downloadSelection.isNotEmpty)
-                                IconButton(
-                                  key: const ValueKey(
-                                    'download_artist_selection',
-                                  ),
-                                  tooltip: selectedTracks.isNotEmpty
-                                      ? tr('download_selected_tracks')
-                                      : _selectedAlbumId == null
-                                      ? tr('download_all_tracks')
-                                      : '${tr('download_album')} (${downloadSelection.length})',
-                                  icon: const Icon(
-                                    Icons.download,
-                                    color: Colors.white54,
-                                  ),
-                                  onPressed: downloadSelection.isEmpty
-                                      ? null
-                                      : () {
-                                          unawaited(
-                                            widget.onDownloadAlbum!(
-                                              List<dynamic>.from(
-                                                downloadSelection,
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                ).keepTooltipLabel(),
-                            ],
-                          ),
-                        ],
-                      ),
+                    child: _buildTrackListHeader(
+                      context,
+                      albumTitle: _selectedAlbumId == null
+                          ? null
+                          : _getAlbumTitle(_selectedAlbumId, albums),
+                      trackCount: filteredTracks.length,
+                      hasSelection: selectedTracks.isNotEmpty,
+                      downloadCount: downloadSelection.length,
+                      onDownload:
+                          widget.onDownloadAlbum != null &&
+                              downloadSelection.isNotEmpty
+                          ? () => downloadTracks(downloadSelection)
+                          : null,
                     ),
                   ),
 
@@ -1049,6 +832,69 @@ class _ArtistScreenState extends State<ArtistScreen> {
         return KeyEventResult.ignored;
       },
       child: screen,
+    );
+  }
+
+  Widget _buildTrackListHeader(
+    BuildContext context, {
+    required String? albumTitle,
+    required int trackCount,
+    required bool hasSelection,
+    required int downloadCount,
+    required VoidCallback? onDownload,
+  }) {
+    final title = Text(
+      albumTitle == null
+          ? tr('artist_all_tracks')
+          : '${tr('albums_title')}: $albumTitle',
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 18,
+        fontWeight: FontWeight.bold,
+      ),
+      maxLines: albumTitle == null ? 1 : null,
+      overflow: albumTitle == null ? TextOverflow.ellipsis : null,
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$trackCount ${tr('artist_tracks_count')}',
+          style: const TextStyle(color: Colors.white38, fontSize: 13),
+        ),
+        if (onDownload != null)
+          IconButton(
+            key: const ValueKey('download_artist_selection'),
+            tooltip: hasSelection
+                ? tr('download_selected_tracks')
+                : albumTitle == null
+                ? tr('download_all_tracks')
+                : '${tr('download_album')} ($downloadCount)',
+            icon: const Icon(Icons.download, color: Colors.white54),
+            onPressed: onDownload,
+          ).keepTooltipLabel(),
+      ],
+    );
+    final stacked =
+        albumTitle != null &&
+        (MediaQuery.sizeOf(context).width < 520 ||
+            MediaQuery.textScalerOf(context).scale(18) >= 27);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                title,
+                Align(alignment: Alignment.centerRight, child: actions),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: title),
+                actions,
+              ],
+            ),
     );
   }
 

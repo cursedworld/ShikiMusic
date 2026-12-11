@@ -1890,6 +1890,16 @@ const Map<String, Map<String, String>> _translations = {
     'ja': 'アーティストを選ぶ',
   },
   'artist_albums': {'ru': 'Альбомы', 'en': 'Albums', 'ja': 'アルバム'},
+  'artist_previous_albums': {
+    'ru': 'Предыдущие альбомы',
+    'en': 'Previous albums',
+    'ja': '前のアルバムへ',
+  },
+  'artist_next_albums': {
+    'ru': 'Следующие альбомы',
+    'en': 'Next albums',
+    'ja': '次のアルバムへ',
+  },
   'artist_all_tracks': {'ru': 'Все треки', 'en': 'All Tracks', 'ja': 'すべての曲'},
   'artist_play_all': {'ru': 'Слушать всё', 'en': 'Play All', 'ja': 'すべて再生'},
   'artist_shuffle': {'ru': 'Перемешать', 'en': 'Shuffle', 'ja': 'シャッフル'},
