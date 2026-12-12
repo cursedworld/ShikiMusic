@@ -295,7 +295,7 @@ class _TrackCount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '$count ${tr('artist_tracks_count')}',
+    trackCountLabel(count),
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: const TextStyle(

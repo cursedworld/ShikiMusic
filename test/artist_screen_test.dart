@@ -12,7 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
+import 'package:shiki/downloaded_only.dart';
 import 'package:shiki/globals.dart';
+import 'package:shiki/local_music_catalog.dart';
 import 'package:shiki/localization.dart';
 import 'package:shiki/screens/artist_screen.dart';
 
@@ -360,6 +362,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('artist_album_2011')));
       await tester.pumpAndSettle();
       final title = find.text('${tr('albums_title')}: $lastAlbumTitle');
+      final vertical = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      await tester.scrollUntilVisible(title, 180, scrollable: vertical);
       expect(
         tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
         isFalse,
@@ -368,9 +374,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('artist_track_2011')),
         180,
-        scrollable: find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-        ),
+        scrollable: vertical,
       );
       expect(find.text('Track 12'), findsOneWidget);
       expect(find.text('Track 1'), findsNothing);
@@ -612,6 +616,191 @@ void main() {
     await settleImages(tester);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
+  });
+
+  Future<void> waitForMetadata(WidgetTester tester) async {
+    final state = tester.state(find.byType(ArtistScreen)) as dynamic;
+    final idle = Completer<void>();
+    unawaited(
+      (state.metadataIdle as Future<void>).then((_) => idle.complete()),
+    );
+    await driveUntil(tester, idle);
+    await tester.pump();
+  }
+
+  testWidgets(
+    'blank biography cannot erase a cached manual edit on refresh or reopen',
+    (tester) async {
+      largeViewport(tester);
+      final previous = downloadedOnly.value;
+      addTearDown(() => downloadedOnly.value = previous);
+      final file = File('${directory.path}/artist_details_7.json')
+        ..writeAsStringSync(
+          jsonEncode({
+            'id': 7,
+            'bio': 'Manual bio',
+            'tracks': [track(1002, 'Old')],
+          }),
+        );
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response(
+          jsonEncode({'id': 7, 'bio': '  ', 'tracks': []}),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      for (final offline in [false, true]) {
+        downloadedOnly.value = offline;
+        await tester.pumpWidget(
+          screen(
+            client: client,
+            initialArtistData: {'id': 7, 'name': 'Artist', 'bio': null},
+            getTracks: () => [track(1001, 'Current')],
+          ),
+        );
+        await waitForMetadata(tester);
+        expect(requests, 1);
+        final saved = jsonDecode(file.readAsStringSync());
+        expect(saved['bio'], 'Manual bio');
+        expect(saved['tracks'], isEmpty);
+        expect(
+          find.text('Manual bio'),
+          findsOneWidget,
+          reason: 'offline: $offline',
+        );
+        if (offline) {
+          file.writeAsStringSync('{"id":7,"bio":""}');
+          libraryChanges.notifyListeners();
+          await waitForMetadata(tester);
+          expect(find.text('Manual bio'), findsOneWidget);
+        }
+        await settleImages(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
+    'offline reopen keeps a newer detail biography over an older list',
+    (tester) async {
+      largeViewport(tester);
+      final previous = downloadedOnly.value;
+      addTearDown(() => downloadedOnly.value = previous);
+      final client = MockClient(
+        (_) async => http.Response(
+          '{"id":7,"name":"Artist","bio":"New manual bio"}',
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      for (final (offline, listBio, expected) in [
+        (false, 'Previous bio', 'New manual bio'),
+        (true, 'Previous bio', 'New manual bio'),
+        (true, 'Later edit', 'Later edit'),
+      ]) {
+        downloadedOnly.value = offline;
+        await tester.pumpWidget(
+          screen(
+            client: client,
+            initialArtistData: {'id': 7, 'name': 'Artist', 'bio': listBio},
+            getTracks: () => [track(1001, 'Current')],
+          ),
+        );
+        await waitForMetadata(tester);
+        expect(
+          find.text(expected),
+          findsOneWidget,
+          reason: 'offline: $offline',
+        );
+        await settleImages(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
+    'library summary uses current releases and explicit credits offline',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 1200);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final previous = languageNotifier.value;
+      final mode = downloadedOnly.value;
+      addTearDown(() {
+        languageNotifier.value = previous;
+        downloadedOnly.value = mode;
+      });
+      downloadedOnly.value = true;
+      final client = MockClient((_) => fail('Unexpected request'));
+      addTearDown(client.close);
+      final songs = albumTracks(2);
+      for (final song in songs) {
+        song['album']['catalog_ids'] = {'itunes': 123};
+        song['artists'] = [
+          {'id': 7, 'name': 'Artist'},
+          {'id': 8, 'name': 'Guest'},
+          {'name': 'Unverified'},
+        ];
+      }
+      for (final (language, summary, guests) in [
+        ('ru', 'Из медиатеки: 2 трека · 1 релиз', 'Другие исполнители: Guest'),
+        (
+          'en',
+          'In your library: 2 tracks · 1 release',
+          'Also on these tracks: Guest',
+        ),
+        ('ja', 'ライブラリ内：2曲・リリース1件', '共演：Guest'),
+      ]) {
+        languageNotifier.value = language;
+        await tester.pumpWidget(
+          screen(
+            client: client,
+            getTracks: () => [...songs, songs.first],
+            initialArtistData: {'id': 7, 'tracks_count': 900, 'bio': ''},
+          ),
+        );
+        await waitForMetadata(tester);
+        expect(find.text(summary), findsOneWidget);
+        expect(find.text(guests), findsOneWidget);
+        expect(find.text(tr('artist_bio')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets('library summary works for an unlinked MP3 without a release', (
+    tester,
+  ) async {
+    final previous = languageNotifier.value;
+    addTearDown(() => languageNotifier.value = previous);
+    languageNotifier.value = 'ru';
+    final song = LocalMusicEntry(
+      id: -1,
+      digest: 'f' * 64,
+      title: 'Local recording',
+      artist: 'Local artist',
+    ).toTrack(unknownAlbum: tr('local_import_unknown_album'));
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response('', 503);
+    });
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      screen(
+        artistId: (song['album'] as Map)['artist']['id'] as int,
+        client: client,
+        getTracks: () => [song],
+      ),
+    );
+    expect(find.text('Из медиатеки: 1 трек'), findsOneWidget);
+    expect(find.text(tr('artist_bio')), findsNothing);
+    expect(requests, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('fresh metadata appears without waiting for the artist photo', (

@@ -23,6 +23,39 @@ String tr(String key) {
   return map[lang] ?? map['en'] ?? key;
 }
 
+String _countForm(int count) {
+  if (languageNotifier.value != 'ru') return count == 1 ? 'one' : 'many';
+  final lastTwo = count % 100;
+  if (lastTwo >= 11 && lastTwo <= 14) return 'many';
+  return switch (count % 10) {
+    1 => 'one',
+    2 || 3 || 4 => 'few',
+    _ => 'many',
+  };
+}
+
+String trackCountLabel(int count) => languageNotifier.value == 'ja'
+    ? '$count曲'
+    : '$count ${tr('track_${_countForm(count)}')}';
+
+String artistLibrarySummary(
+  int tracks,
+  int releases, {
+  required bool fromLibrary,
+}) {
+  final parts = [
+    trackCountLabel(tracks),
+    if (releases > 0)
+      tr(
+        'release_${_countForm(releases)}',
+      ).replaceFirst('{count}', '$releases'),
+  ];
+  final counts = parts.join(languageNotifier.value == 'ja' ? '・' : ' · ');
+  return fromLibrary
+      ? tr('artist_library_summary').replaceFirst('{counts}', counts)
+      : counts;
+}
+
 const Map<String, Map<String, String>> _translations = {
   'download_recovery_failed': {
     'ru':
@@ -1879,6 +1912,31 @@ const Map<String, Map<String, String>> _translations = {
     'ja': 'アーティストが見つかりません。別の名前を試してください。',
   },
   'artist_bio': {'ru': 'Биография', 'en': 'Biography', 'ja': 'バイオグラフィー'},
+  'artist_library_summary': {
+    'ru': 'Из медиатеки: {counts}',
+    'en': 'In your library: {counts}',
+    'ja': 'ライブラリ内：{counts}',
+  },
+  'artist_other_performers': {
+    'ru': 'Другие исполнители: {names}',
+    'en': 'Also on these tracks: {names}',
+    'ja': '共演：{names}',
+  },
+  'release_one': {
+    'ru': '{count} релиз',
+    'en': '{count} release',
+    'ja': 'リリース{count}件',
+  },
+  'release_few': {
+    'ru': '{count} релиза',
+    'en': '{count} releases',
+    'ja': 'リリース{count}件',
+  },
+  'release_many': {
+    'ru': '{count} релизов',
+    'en': '{count} releases',
+    'ja': 'リリース{count}件',
+  },
   'artist_open_page': {
     'ru': 'Открыть страницу исполнителя',
     'en': 'Open artist page',

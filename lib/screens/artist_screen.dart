@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../album_order.dart';
 import '../album_releases.dart';
+import '../artist_biography.dart';
 import '../globals.dart';
 import '../atomic_file_store.dart';
 import '../cover_processing.dart';
@@ -171,12 +172,16 @@ class _ArtistScreenState extends State<ArtistScreen> {
       final data = jsonDecode(await file.readAsString());
       if (!mounted ||
           revision != _cacheReloadRevision ||
-          data is! Map<String, dynamic>) {
+          data is! Map<String, dynamic> ||
+          (data['id'] != null && data['id'] != widget.artistId)) {
         return;
       }
       setState(() {
         // Tracks/albums below come from the live catalog, not this snapshot.
-        _artistData = {...?_artistData, ...data};
+        _artistData = {
+          ...?_artistData,
+          ...withCachedBiography(data, _artistData),
+        };
         _isLoading = false;
       });
     } on FileSystemException {
@@ -204,10 +209,14 @@ class _ArtistScreenState extends State<ArtistScreen> {
           if (!mounted || revision != _cacheReloadRevision) return;
           final data = jsonDecode(await file.readAsString());
           if (data is Map<String, dynamic> &&
+              (data['id'] == null || data['id'] == widget.artistId) &&
               mounted &&
               revision == _cacheReloadRevision) {
             setState(() {
-              _artistData = {...data, ...?widget.initialArtistData};
+              final initial = widget.initialArtistData;
+              _artistData = initial == null
+                  ? data
+                  : mergeArtistSummary(data, initial);
               _isLoading = false;
             });
           }
@@ -234,11 +243,17 @@ class _ArtistScreenState extends State<ArtistScreen> {
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = jsonDecode(utf8.decode(res.bodyBytes));
-        if (data is Map<String, dynamic>) {
+        if (data is Map<String, dynamic> &&
+            (data['id'] == null || data['id'] == widget.artistId)) {
           if (!isCurrent()) return;
+          final details = artistDetailSnapshot(
+            data,
+            _artistData,
+            widget.initialArtistData,
+          );
           // Metadata is ready; do not hold the screen behind a photo download.
           setState(() {
-            _artistData = data;
+            _artistData = details;
             _isLoading = false;
           });
           if (globalLocalPath.isNotEmpty) {
@@ -250,7 +265,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 if (!isCurrent()) {
                   throw StateError('Artist metadata response became stale');
                 }
-                return utf8.decode(res.bodyBytes);
+                return jsonEncode(details);
               });
               if (!isCurrent()) return;
 
@@ -428,7 +443,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
               .toList();
 
     final photoUrl = _artistData?['photo'];
-    final bio = _artistData?['bio']?.toString().trim() ?? '';
+    final bio = artistBiography(_artistData);
     final photoProvider = getArtistPhotoProvider(
       _artistData ?? {'id': widget.artistId, 'photo': photoUrl},
     );
@@ -856,7 +871,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          '$trackCount ${tr('artist_tracks_count')}',
+          trackCountLabel(trackCount),
           style: const TextStyle(color: Colors.white38, fontSize: 13),
         ),
         if (onDownload != null)
@@ -892,6 +907,61 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 actions,
               ],
             ),
+    );
+  }
+
+  String? _otherPerformers(List<dynamic> tracks) {
+    final names = <int, String>{};
+    for (final track in tracks) {
+      // Album ownership alone is not a shared performance credit.
+      final credits = track['artists'];
+      if (credits is! List ||
+          !credits.whereType<Map>().any(
+            (artist) => _asId(artist['id']) == widget.artistId,
+          )) {
+        continue;
+      }
+      for (final artist in credits.whereType<Map>()) {
+        final id = _asId(artist['id']);
+        final name = artist['name']?.toString().trim() ?? '';
+        if (id == null || id == 0 || id == widget.artistId || name.isEmpty) {
+          continue;
+        }
+        names[id] = name;
+        if (names.length == 3) break;
+      }
+      if (names.length == 3) break;
+    }
+    if (names.isEmpty) return null;
+    return tr('artist_other_performers').replaceFirst(
+      '{names}',
+      names.values.join(languageNotifier.value == 'ja' ? '、' : ', '),
+    );
+  }
+
+  Widget _artistSummary(List<dynamic> tracks, List<dynamic> albums) {
+    final fromLibrary = artistBiography(_artistData).isEmpty;
+    final others = fromLibrary ? _otherPerformers(tracks) : null;
+    final releases = albums.where((album) {
+      final title = album['title']?.toString().trim() ?? '';
+      return title.isNotEmpty &&
+          (album['id'] >= 0 || title != tr('local_import_unknown_album'));
+    }).length;
+    final counts = artistLibrarySummary(
+      tracks.length,
+      releases,
+      fromLibrary: fromLibrary,
+    );
+    const style = TextStyle(color: Color(0xFFB9B0B5), fontSize: 14);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(counts, style: style),
+        if (others != null) ...[
+          const SizedBox(height: 4),
+          Text(others, style: style),
+        ],
+      ],
     );
   }
 
@@ -940,10 +1010,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 10),
-            Text(
-              '${tracks.length} ${tr('artist_tracks_count')} · ${albums.length} ${tr('artist_albums_count')}',
-              style: const TextStyle(color: Color(0xFFB9B0B5), fontSize: 14),
-            ),
+            _artistSummary(tracks, albums),
             const SizedBox(height: 20),
             Wrap(
               spacing: 12,

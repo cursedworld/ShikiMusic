@@ -69,6 +69,10 @@ void main() {
         _track(3, 'Last download'),
       ];
       final catalogJson = jsonEncode(tracks);
+      final artistCache = File('${profile.path}/offline_artists.json')
+        ..writeAsStringSync('[{"id":1,"name":"Artist","bio":"Saved bio"}]');
+      final artistDetail = File('${profile.path}/artist_details_2.json')
+        ..writeAsStringSync('{"id":2,"bio":"Detail bio"}');
       final proposals = <Map>[];
       File(
         '${profile.path}/offline_tracks.json',
@@ -424,6 +428,23 @@ void main() {
               reason: 'The playing file stays open',
             );
             expect(calls, isNot(contains('/api/smart_search/')));
+            await until(() => state.cachedArtists.length == 2);
+            await until(() {
+              try {
+                return jsonDecode(artistDetail.readAsStringSync())['name'] ==
+                    'Second';
+              } on FileSystemException {
+                return false; // Windows may still be replacing the snapshot.
+              }
+            });
+            expect(
+              jsonDecode(artistCache.readAsStringSync()).first['bio'],
+              'Saved bio',
+            );
+            expect(
+              jsonDecode(artistDetail.readAsStringSync())['bio'],
+              'Detail bio',
+            );
             await until(
               () =>
                   tester.widget<SwitchListTile>(switchFinder).onChanged != null,
@@ -614,7 +635,10 @@ void main() {
               headers: {'etag': 'fixture'},
             ),
             '/api/tracks/' => http.Response(catalogJson, 200),
-            '/api/artists/' ||
+            '/api/artists/' => http.Response(
+              '[{"id":1,"name":"Artist","bio":""},{"id":2,"name":"Second","bio":null}]',
+              200,
+            ),
             '/api/tracks/revisions/' => http.Response('[]', 200),
             _ => http.Response('{}', 404),
           };

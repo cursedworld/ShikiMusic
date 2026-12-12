@@ -19,6 +19,7 @@ import 'package:flutter_media_session/flutter_media_session.dart' as fms;
 import 'package:video_player/video_player.dart';
 
 import '../app_paths.dart';
+import '../artist_biography.dart';
 import '../android_playback_focus.dart';
 import '../async_task_limiter.dart';
 import '../atomic_file_store.dart';
@@ -3776,11 +3777,17 @@ class MainAppScreenState extends State<MainAppScreen>
       if (res.statusCode == HttpStatus.ok) {
         final decoded = json.decode(utf8.decode(res.bodyBytes));
         if (decoded is List) {
-          final artistsList = List<dynamic>.from(decoded);
           final previous = {
             for (final artist in cachedArtists)
               if (artist is Map) artist['id']: artist,
           };
+          final artistsList = <dynamic>[
+            for (final artist in decoded)
+              if (artist is Map<String, dynamic> && artist['id'] != null)
+                withCachedBiography(artist, previous[artist['id']])
+              else
+                artist,
+          ];
           cachedArtists = artistsList;
           await atomicFileStore.writeString(
             File('$localPath/offline_artists.json'),
@@ -3793,7 +3800,7 @@ class MainAppScreenState extends State<MainAppScreen>
           // request per artist; full albums are loaded only when the page opens.
           for (final artist in artistsList) {
             if (!_catalogRequestCurrent(revision)) return;
-            if (artist is! Map) continue;
+            if (artist is! Map<String, dynamic>) continue;
             final artistId = artist['id'];
             if (artistId == null) continue;
 
@@ -3809,21 +3816,16 @@ class MainAppScreenState extends State<MainAppScreen>
                 ].any((key) => old[key] != artist[key]);
             try {
               if (detailsChanged || !await detailFile.exists()) {
-                var details = <String, dynamic>{};
-                if (await detailFile.exists()) {
-                  final oldDetails = json.decode(
-                    await detailFile.readAsString(),
-                  );
-                  if (oldDetails is Map) {
-                    details = Map<String, dynamic>.from(oldDetails);
+                await atomicFileStore.writeStringLazy(detailFile, () async {
+                  var details = <String, dynamic>{};
+                  if (await detailFile.exists()) {
+                    final saved = jsonDecode(await detailFile.readAsString());
+                    if (saved is Map<String, dynamic>) details = saved;
                   }
-                }
-                if (!_catalogRequestCurrent(revision)) return;
-                await atomicFileStore.writeStringLazy(detailFile, () {
                   if (!_catalogRequestCurrent(revision)) {
                     throw http.RequestAbortedException();
                   }
-                  return json.encode({...details, ...artist});
+                  return jsonEncode(mergeArtistSummary(details, artist));
                 });
               }
             } catch (_) {}
