@@ -143,6 +143,7 @@ void main() {
     ValueChanged<List<dynamic>>? onPlayNext,
     void Function(dynamic)? onDeleteDownloadedTrack,
     Map<String, dynamic>? initialArtistData,
+    void Function(int, String)? onOpenArtist,
     TransitionBuilder? builder,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -157,6 +158,7 @@ void main() {
       artistId: artistId,
       artistName: 'Artist',
       initialArtistData: initialArtistData,
+      onOpenArtist: onOpenArtist,
       getAllTracks: getTracks,
       onPlayTrack: onPlayTrack ?? (_, _) {},
       canPlayNext: () => onPlayNext != null,
@@ -772,6 +774,76 @@ void main() {
     },
   );
 
+  testWidgets(
+    'project names wrap in all languages and survive offline reopen',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 1100);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final previous = languageNotifier.value;
+      final mode = downloadedOnly.value;
+      addTearDown(() {
+        languageNotifier.value = previous;
+        downloadedOnly.value = mode;
+      });
+      const name = 'Very long project name that does not fit on one line';
+      const project = {'id': 8, 'name': name, 'kind': 'same_person'};
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response(
+          jsonEncode({
+            'id': 7,
+            'relations': [
+              project,
+              project,
+              null,
+              {'id': 7, 'name': 'Self', 'kind': 'same_person'},
+              {'id': 9, 'name': 'Member', 'kind': 'has_member'},
+            ],
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      for (final (language, label) in [
+        ('ru', 'Другие проекты'),
+        ('en', 'Other projects'),
+        ('ja', '別のプロジェクト'),
+      ]) {
+        languageNotifier.value = language;
+        downloadedOnly.value = requests > 0;
+        int? opened;
+        await tester.pumpWidget(
+          screen(
+            client: client,
+            getTracks: () => [
+              track(1001, 'Song'),
+              track(1002, 'Other song')..['album'] = {
+                'id': 42,
+                'title': 'Other album',
+                'artist': {'id': 8, 'name': name},
+              },
+            ],
+            onOpenArtist: (id, _) => opened = id,
+          ),
+        );
+        await waitForMetadata(tester);
+        expect(find.text(label), findsOneWidget);
+        expect(find.text(name), findsOneWidget);
+        expect(find.text('Self'), findsNothing);
+        expect(find.text('Member'), findsNothing);
+        await tester.ensureVisible(find.text(name));
+        await tester.tap(find.text(name));
+        expect(opened, 8);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      expect(requests, 1);
+    },
+  );
+
   testWidgets('library summary works for an unlinked MP3 without a release', (
     tester,
   ) async {
@@ -1293,8 +1365,25 @@ void main() {
             key: const ValueKey('artist_preview'),
             child: screen(
               client: client,
-              getTracks: () => [track(1001, 'Трек из библиотеки')],
-              initialArtistData: {'id': 7, 'name': 'Кишлак', 'bio': biography},
+              getTracks: () => [
+                track(1001, 'Трек из библиотеки')
+                  ..['artists'] = [
+                    {'id': 8, 'name': 'Автостопом по фазе сна'},
+                  ],
+              ],
+              onOpenArtist: (id, _) => expect(id, 8),
+              initialArtistData: {
+                'id': 7,
+                'name': 'Кишлак',
+                'bio': biography,
+                'relations': [
+                  {
+                    'id': 8,
+                    'name': 'Автостопом по фазе сна',
+                    'kind': 'same_person',
+                  },
+                ],
+              },
             ),
           ),
         );
@@ -1317,6 +1406,10 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         await saveArtistPreview(tester, 'artist_${width.toInt()}');
+        expect(
+          find.widgetWithText(TextButton, 'Автостопом по фазе сна'),
+          findsOneWidget,
+        );
         if (width == 375) {
           final expand = find.byKey(const ValueKey('artist_bio_expand'));
           expect(expand, findsOneWidget);

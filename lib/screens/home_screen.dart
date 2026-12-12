@@ -3784,7 +3784,7 @@ class MainAppScreenState extends State<MainAppScreen>
           final artistsList = <dynamic>[
             for (final artist in decoded)
               if (artist is Map<String, dynamic> && artist['id'] != null)
-                withCachedBiography(artist, previous[artist['id']])
+                withCachedArtistInfo(artist, previous[artist['id']])
               else
                 artist,
           ];
@@ -3808,6 +3808,7 @@ class MainAppScreenState extends State<MainAppScreen>
             final detailFile = File('$localPath/artist_details_$artistId.json');
             final detailsChanged =
                 old == null ||
+                artistRelationsChanged(old, artist) ||
                 [
                   'name',
                   'bio',
@@ -4605,52 +4606,60 @@ class MainAppScreenState extends State<MainAppScreen>
       _closingAudioTrackId == id ||
       _crossfade?.holdsTrack(id) == true;
 
+  final _artistRoutes = <int, MaterialPageRoute<void>>{};
+
   void _openArtistScreen(int artistId, String artistName) {
     if (trackSelection.isNotEmpty) clearTrackSelection();
+    final existing = _artistRoutes[artistId];
+    if (existing != null && existing.isActive) {
+      Navigator.popUntil(context, (route) => route == existing);
+      return;
+    }
     final artist = cachedArtists
         .whereType<Map>()
         .where((a) => a['id'] == artistId)
         .firstOrNull;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (ctx) => ArtistScreen(
-          artistId: artistId,
-          artistName: artistName,
-          initialArtistData: artist == null
-              ? null
-              : Map<String, dynamic>.from(artist),
-          getAllTracks: () => cachedTracks,
-          onPlayTrack: (queue, idx) => startPlayback(queue, idx),
-          canPlayNext: () => playingTrack != null,
-          onPlayNext: playTracksNext,
-          onToggleFavorite: (id) => toggleFavorite(id),
-          onToggleFavorites: (ids) => toggleTrackFavorites(ids),
-          getPlaylists: () => {
-            for (final playlist in myPlaylists)
-              playlist['id'] as int: playlist['name'].toString(),
-          },
-          onAddToPlaylist: (id, ids) => changePlaylistTracks(id, ids),
-          onCreatePlaylist: (ids) =>
-              showCreatePlaylistDialog(initialTrackIds: ids),
-          onDownloadTrack: (t) => downloadMediaFile(t),
-          onDownloadAlbum: (tracks) => downloadAllTracks(tracks),
-          onDeleteDownloadedTrack: (t) => deleteDownloadedTrack(t),
-          onMissingLocalMusic: () => unawaited(showLocalMusicImport()),
-          onRemoveLocalMusic: (track) =>
-              unawaited(_confirmRemoveOwnTrack(track)),
-          onMatchLocalMusic: (track) => unawaited(_matchOwnTrack(track)),
-          trackDetailsAction: _trackDetailsAction,
-          onAnalyzeLoudness: supportsMp3LoudnessAnalysis
-              ? _showLoudnessAnalysis
-              : null,
-          isTrackDownloaded: (t) => isTrackDownloadComplete(t),
-          isTrackFavorited: (id) => favs.contains(id),
-          isDownloading: (id) => downloadQueue.contains(id),
-          libraryChanges: _artistLibraryChanges,
-        ),
+    final route = MaterialPageRoute<void>(
+      builder: (ctx) => ArtistScreen(
+        artistId: artistId,
+        artistName: artistName,
+        onOpenArtist: _openArtistScreen,
+        initialArtistData: artist == null
+            ? null
+            : Map<String, dynamic>.from(artist),
+        getAllTracks: () => cachedTracks,
+        onPlayTrack: (queue, idx) => startPlayback(queue, idx),
+        canPlayNext: () => playingTrack != null,
+        onPlayNext: playTracksNext,
+        onToggleFavorite: (id) => toggleFavorite(id),
+        onToggleFavorites: (ids) => toggleTrackFavorites(ids),
+        getPlaylists: () => {
+          for (final playlist in myPlaylists)
+            playlist['id'] as int: playlist['name'].toString(),
+        },
+        onAddToPlaylist: (id, ids) => changePlaylistTracks(id, ids),
+        onCreatePlaylist: (ids) =>
+            showCreatePlaylistDialog(initialTrackIds: ids),
+        onDownloadTrack: (t) => downloadMediaFile(t),
+        onDownloadAlbum: (tracks) => downloadAllTracks(tracks),
+        onDeleteDownloadedTrack: (t) => deleteDownloadedTrack(t),
+        onMissingLocalMusic: () => unawaited(showLocalMusicImport()),
+        onRemoveLocalMusic: (track) => unawaited(_confirmRemoveOwnTrack(track)),
+        onMatchLocalMusic: (track) => unawaited(_matchOwnTrack(track)),
+        trackDetailsAction: _trackDetailsAction,
+        onAnalyzeLoudness: supportsMp3LoudnessAnalysis
+            ? _showLoudnessAnalysis
+            : null,
+        isTrackDownloaded: (t) => isTrackDownloadComplete(t),
+        isTrackFavorited: (id) => favs.contains(id),
+        isDownloading: (id) => downloadQueue.contains(id),
+        libraryChanges: _artistLibraryChanges,
       ),
     );
+    _artistRoutes[artistId] = route;
+    Navigator.push(context, route).whenComplete(() {
+      if (_artistRoutes[artistId] == route) _artistRoutes.remove(artistId);
+    });
   }
 
   void _notifyArtistLibraryChanged() {

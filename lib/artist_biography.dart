@@ -10,6 +10,15 @@ String artistBiography(Map? artist) {
 // Remember which list text the detail request superseded. A later edit in
 // the list still wins. Only mismatched, non-empty versions need a marker.
 const _superseded = '_supersededListBio';
+const _supersededLinks = '_supersededListRelations';
+
+bool artistRelationsChanged(Map? before, Map after) {
+  final a = before?['relations'];
+  final b = after['relations'];
+  if (identical(a, b)) return false;
+  if (a is! List || b is! List || a.length != b.length) return true;
+  return a.isNotEmpty && jsonEncode(a) != jsonEncode(b);
+}
 
 String _fingerprint(String text) =>
     sha256.convert(utf8.encode(text)).toString();
@@ -19,11 +28,19 @@ Map<String, dynamic> artistDetailSnapshot(
   Map? current,
   Map? initial,
 ) {
-  final details = withCachedBiography(response, current);
+  final details = withCachedArtistInfo(response, current);
   final summary = artistBiography(initial);
   final bio = artistBiography(details);
-  if (summary.isEmpty || bio.isEmpty || summary == bio) return details;
-  return {...details, _superseded: _fingerprint(summary)};
+  final links = initial?['relations'];
+  return {
+    ...details,
+    if (summary.isNotEmpty && bio.isNotEmpty && summary != bio)
+      _superseded: _fingerprint(summary),
+    if (links is List &&
+        details['relations'] is List &&
+        artistRelationsChanged(initial, details))
+      _supersededLinks: _fingerprint(jsonEncode(links)),
+  };
 }
 
 Map<String, dynamic> mergeArtistSummary(
@@ -37,7 +54,16 @@ Map<String, dynamic> mergeArtistSummary(
   }
   final marker = details[_superseded];
   final bio = artistBiography(summary);
-  final merged = {...details, ...withCachedBiography(summary, details)};
+  final merged = {...details, ...withCachedArtistInfo(summary, details)};
+  final links = summary['relations'];
+  final oldLinks = details[_supersededLinks];
+  if (oldLinks != null && links is List) {
+    if (oldLinks == _fingerprint(jsonEncode(links))) {
+      merged['relations'] = details['relations'];
+    } else {
+      merged.remove(_supersededLinks);
+    }
+  }
   if (marker != null && bio.isNotEmpty) {
     if (artistBiography(details).isNotEmpty && marker == _fingerprint(bio)) {
       merged['bio'] = details['bio'];
@@ -48,21 +74,25 @@ Map<String, dynamic> mergeArtistSummary(
   return merged;
 }
 
-/// Keep only the missing biography. Album and track snapshots must still
-/// follow the current response, even when it contains an empty list.
-Map<String, dynamic> withCachedBiography(
+/// Older servers omit relations. An explicit [] revokes previous links.
+Map<String, dynamic> withCachedArtistInfo(
   Map<String, dynamic> incoming,
   Map? cached,
 ) {
-  if (cached == null ||
-      artistBiography(incoming).isNotEmpty ||
-      artistBiography(cached).isEmpty) {
-    return incoming;
-  }
+  if (cached == null) return incoming;
   if (incoming['id'] != null &&
       cached['id'] != null &&
       incoming['id'] != cached['id']) {
     return incoming;
   }
-  return {...incoming, 'bio': cached['bio']};
+  final keepBio =
+      artistBiography(incoming).isEmpty && artistBiography(cached).isNotEmpty;
+  final keepLinks =
+      incoming['relations'] is! List && cached['relations'] is List;
+  if (!keepBio && !keepLinks) return incoming;
+  return {
+    ...incoming,
+    if (keepBio) 'bio': cached['bio'],
+    if (keepLinks) 'relations': cached['relations'],
+  };
 }

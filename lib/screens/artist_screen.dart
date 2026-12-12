@@ -30,6 +30,7 @@ class ArtistScreen extends StatefulWidget {
   final int artistId;
   final String artistName;
   final Map<String, dynamic>? initialArtistData;
+  final void Function(int id, String name)? onOpenArtist;
   final List<dynamic> Function() getAllTracks;
   final Function(List<dynamic> queue, int index) onPlayTrack;
   final bool Function()? canPlayNext;
@@ -60,6 +61,7 @@ class ArtistScreen extends StatefulWidget {
     required this.artistId,
     required this.artistName,
     this.initialArtistData,
+    this.onOpenArtist,
     required this.getAllTracks,
     required this.onPlayTrack,
     this.canPlayNext,
@@ -180,7 +182,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
         // Tracks/albums below come from the live catalog, not this snapshot.
         _artistData = {
           ...?_artistData,
-          ...withCachedBiography(data, _artistData),
+          ...withCachedArtistInfo(data, _artistData),
         };
         _isLoading = false;
       });
@@ -314,16 +316,41 @@ class _ArtistScreenState extends State<ArtistScreen> {
     }
   }
 
-  bool _belongsToArtist(dynamic track) {
+  bool _belongsToArtist(dynamic track, Set<int>? libraryArtists) {
     if (track is! Map) return false;
-    if (_asId(track['album']?['artist']?['id']) == widget.artistId) return true;
+    final owner = _asId(track['album']?['artist']?['id']);
+    if (owner != null) libraryArtists?.add(owner);
+    var matches = owner == widget.artistId;
+    if (matches && libraryArtists == null) return true;
     for (final artist in track['artists'] as List? ?? const []) {
-      if (artist is Map && _asId(artist['id']) == widget.artistId) return true;
+      if (artist is! Map) continue;
+      final id = _asId(artist['id']);
+      if (id != null) libraryArtists?.add(id);
+      if (id == widget.artistId) matches = true;
     }
-    return false;
+    return matches;
   }
 
   int? _asId(dynamic value) => value is int ? value : int.tryParse('$value');
+
+  Map<int, String> _otherProjects() {
+    final relations = _artistData?['relations'];
+    if (relations is! List || widget.artistId <= 0) return const {};
+    final projects = <int, String>{};
+    for (final relation in relations.whereType<Map>()) {
+      final id = relation['id'];
+      final name = relation['name'];
+      if (relation['kind'] == 'same_person' &&
+          id is int &&
+          id > 0 &&
+          id != widget.artistId &&
+          name is String &&
+          name.trim().isNotEmpty) {
+        projects[id] = name.trim();
+      }
+    }
+    return projects;
+  }
 
   String _currentArtistName(List<dynamic> tracks) {
     for (final track in tracks) {
@@ -349,7 +376,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
     Map<String, dynamic>? selected,
     List<dynamic> filteredTracks,
   })
-  _discography() {
+  _discography(Set<int>? libraryArtists) {
     final catalog = widget.getAllTracks();
     final useDetail = catalog.isEmpty && !_hasFreshCatalog;
     final source = useDetail
@@ -357,7 +384,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
         : catalog;
     final seen = <Object?>{};
     final tracks = source
-        .where((t) => _belongsToArtist(t) && seen.add(t['id']))
+        .where(
+          (t) =>
+              _belongsToArtist(t, useDetail ? null : libraryArtists) &&
+              seen.add(t['id']),
+        )
         .toList();
     // Details also include the other performers' songs on a shared album.
     final allTracks = useDetail
@@ -419,7 +450,12 @@ class _ArtistScreenState extends State<ArtistScreen> {
     final canPlayNext =
         widget.canPlayNext?.call() == true && widget.onPlayNext != null;
     final isPlaying = isPlayingNotifier.value;
-    final (:tracks, :albums, :selected, :filteredTracks) = _discography();
+    final projects = _otherProjects();
+    // Resolve project links during the existing catalog pass, never by name.
+    final libraryArtists = projects.isNotEmpty ? <int>{} : null;
+    final (:tracks, :albums, :selected, :filteredTracks) = _discography(
+      libraryArtists,
+    );
     final selectedId = selected?['id'] as int?;
     if (_selection.isNotEmpty) {
       _selection.retain(filteredTracks.map((track) => track['id'] as int));
@@ -553,6 +589,10 @@ class _ArtistScreenState extends State<ArtistScreen> {
                   ),
                   if (bio.isNotEmpty)
                     SliverToBoxAdapter(child: _buildBiography(bio, accent)),
+                  if (libraryArtists != null)
+                    SliverToBoxAdapter(
+                      child: _buildProjects(projects, libraryArtists, accent),
+                    ),
 
                   if (albums.isNotEmpty)
                     SliverToBoxAdapter(
@@ -1074,6 +1114,79 @@ class _ArtistScreenState extends State<ArtistScreen> {
       },
     ),
   );
+
+  Widget _buildProjects(
+    Map<int, String> projects,
+    Set<int> available,
+    Color accent,
+  ) {
+    final open = widget.onOpenArtist;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            tr('artist_projects'),
+            style: const TextStyle(
+              color: Color(0xFFF3EFF1),
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            tr('artist_projects_description'),
+            style: const TextStyle(
+              color: Color(0xFFB9B0B5),
+              fontSize: 14,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 20,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final MapEntry(key: id, value: name) in projects.entries)
+                if (available.contains(id) && open != null)
+                  TextButton(
+                    onPressed: () => open(id, name),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      minimumSize: const Size(44, 44),
+                      foregroundColor: accent,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        color: Color(0xFFCCC6CB),
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildBiography(String bio, Color accent) => Padding(
     padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),

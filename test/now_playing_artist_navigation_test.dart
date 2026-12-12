@@ -114,6 +114,67 @@ Future<Digest?> _desktopPanelPixels(WidgetTester tester) => tester.runAsync(
 
 void main() {
   testWidgets(
+    'project links reuse the previous page and preserve playback offline',
+    (tester) async {
+      final state = await _openPlayer(tester);
+      const names = {27: 'Solo artist', 28: 'Side project'};
+      state.cachedArtists = [
+        for (final id in names.keys)
+          {
+            'id': id,
+            'name': names[id],
+            'bio': 'Bio $id',
+            'relations': [
+              for (final target in names.keys.where((other) => other != id))
+                {'id': target, 'name': names[target], 'kind': 'same_person'},
+              {'id': 29, 'name': 'Missing', 'kind': 'same_person'},
+              {'id': 28, 'name': 'Group', 'kind': 'member_of'},
+            ],
+          },
+      ];
+      state.cachedTracks = [
+        for (final id in names.keys)
+          {
+            'id': id,
+            'title': 'Song $id',
+            'duration': 120,
+            'album': {
+              'id': id,
+              'title': 'Album $id',
+              'artist': {'id': id, 'name': names[id]},
+            },
+          },
+      ];
+      await tester.tap(find.text('Solo artist'));
+      await tester.pumpAndSettle();
+      final original = tester.state(find.byType(ArtistScreen));
+      await tester.tap(find.byKey(const ValueKey('artist_album_27')));
+      await tester.pumpAndSettle();
+      expect(find.text("${tr('albums_title')}: Album 27"), findsOneWidget);
+      expect(find.text('Group'), findsNothing);
+      await tester.tap(find.text('Missing'));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(ArtistScreen)), same(original));
+      await tester.tap(find.text('Side project'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ArtistScreen>(find.byType(ArtistScreen)).artistId,
+        28,
+      );
+      expect(find.text('Song 28'), findsOneWidget);
+      expect(find.text('Song 27'), findsNothing);
+      await tester.tap(find.text('Solo artist'));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(ArtistScreen)), same(original));
+      expect(state.playingTrack, same(_track));
+      expect(find.text("${tr('albums_title')}: Album 27"), findsOneWidget);
+      expect(state.playingQueue.map((track) => track['id']), [1, 2]);
+      expect(state.isPlaying, isTrue);
+      expect(state.currentPositionNotifier.value, _position);
+    },
+  );
+
+  testWidgets(
     'clicking the artist opens their page without changing playback',
     (tester) async {
       final state = await _openPlayer(tester);

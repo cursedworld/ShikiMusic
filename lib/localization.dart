@@ -1912,6 +1912,16 @@ const Map<String, Map<String, String>> _translations = {
     'ja': 'アーティストが見つかりません。別の名前を試してください。',
   },
   'artist_bio': {'ru': 'Биография', 'en': 'Biography', 'ja': 'バイオグラフィー'},
+  'artist_projects': {
+    'ru': 'Другие проекты',
+    'en': 'Other projects',
+    'ja': '別のプロジェクト',
+  },
+  'artist_projects_description': {
+    'ru': 'Музыка того же исполнителя под другим именем.',
+    'en': 'Music by the same artist under a different name.',
+    'ja': '同じアーティストが別名義で発表した音楽です。',
+  },
   'artist_library_summary': {
     'ru': 'Из медиатеки: {counts}',
     'en': 'In your library: {counts}',

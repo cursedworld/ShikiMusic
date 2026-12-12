@@ -70,7 +70,13 @@ void main() {
       ];
       final catalogJson = jsonEncode(tracks);
       final artistCache = File('${profile.path}/offline_artists.json')
-        ..writeAsStringSync('[{"id":1,"name":"Artist","bio":"Saved bio"}]');
+        ..writeAsStringSync(
+          '[{"id":1,"name":"Artist","bio":"Saved bio","relations":[]}]',
+        );
+      final firstDetail = File('${profile.path}/artist_details_1.json')
+        ..writeAsStringSync(
+          '{"id":1,"name":"Artist","bio":"Saved bio","relations":[]}',
+        );
       final artistDetail = File('${profile.path}/artist_details_2.json')
         ..writeAsStringSync('{"id":2,"bio":"Detail bio"}');
       final proposals = <Map>[];
@@ -442,6 +448,12 @@ void main() {
               'Saved bio',
             );
             expect(
+              jsonDecode(
+                firstDetail.readAsStringSync(),
+              )['relations'].single['id'],
+              2,
+            );
+            expect(
               jsonDecode(artistDetail.readAsStringSync())['bio'],
               'Detail bio',
             );
@@ -636,7 +648,8 @@ void main() {
             ),
             '/api/tracks/' => http.Response(catalogJson, 200),
             '/api/artists/' => http.Response(
-              '[{"id":1,"name":"Artist","bio":""},{"id":2,"name":"Second","bio":null}]',
+              '[{"id":1,"name":"Artist","bio":"","relations":[{"id":2,"name":"Second","kind":"same_person"}]},'
+              '{"id":2,"name":"Second","bio":null}]',
               200,
             ),
             '/api/tracks/revisions/' => http.Response('[]', 200),
