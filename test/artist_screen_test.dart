@@ -127,6 +127,7 @@ void main() {
   };
 
   Widget screen({
+    int artistId = 7,
     required http.Client client,
     required List<dynamic> Function() getTracks,
     bool Function(dynamic)? isDownloaded,
@@ -151,7 +152,7 @@ void main() {
             fontFamily: _previewFontFamily,
           ),
     home: ArtistScreen(
-      artistId: 7,
+      artistId: artistId,
       artistName: 'Artist',
       initialArtistData: initialArtistData,
       getAllTracks: getTracks,
@@ -726,6 +727,106 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final artistId in [7, 8]) {
+    testWidgets(
+      'one release, separate singles and shared credits for artist $artistId',
+      (tester) async {
+        largeViewport(tester);
+        final requested = Completer<void>();
+        final client = MockClient((_) async {
+          requested.complete();
+          return http.Response('', 503);
+        });
+        addTearDown(client.close);
+        final songs = albumTracks(5);
+        for (final song in songs) {
+          song['album']['cover'] = 'http://localhost/shared.jpg';
+          song['artists'] = [
+            {'id': 8, 'name': 'Guest'},
+          ];
+        }
+        songs[0]['album']['catalog_ids'] = {'itunes': '111'};
+        (songs[0]['album'] as Map).remove('cover');
+        songs[0]['track_number'] = 2;
+        songs[1]['album']['catalog_ids'] = {'itunes': 111};
+        songs[1]['track_number'] = 1;
+        songs[1]['artists'] = [];
+        songs[2]['album']['catalog_ids'] = {'itunes': '222'};
+        songs[2]['album']['title'] = 'Album 1';
+        songs[3]['album']['title'] = 'Other single';
+        songs[4]['album']['title'] = 'Other single - Single';
+        List<dynamic>? downloaded, played;
+        await tester.pumpWidget(
+          screen(
+            artistId: artistId,
+            client: client,
+            getTracks: () => songs,
+            onDownloadAlbum: (tracks) async => downloaded = tracks,
+            onPlayTrack: (tracks, _) => played = tracks,
+          ),
+        );
+        await driveUntil(tester, requested);
+        await tester.pump();
+        Finder card(int id) => find.byKey(ValueKey('artist_album_$id'));
+        expect(card(2001), findsNothing);
+        for (final id in [2000, 2002, 2003, 2004]) {
+          expect(card(id), findsOneWidget);
+        }
+        expect(
+          find.descendant(of: card(2000), matching: find.byIcon(Icons.album)),
+          findsNothing,
+        );
+        await tester.tap(card(2000));
+        await tester.pump();
+        expect(find.text('Track 3'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('artist_track_2000')));
+        expect(
+          played!.map((t) => t['id']),
+          artistId == 7 ? [2001, 2000] : [2000],
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('download_artist_selection')),
+        );
+        expect(downloaded!.map((t) => t['id']), [2001, 2000]);
+        expect(songs[1]['album']['id'], 2001);
+        await settleImages(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('a selected album follows a confirmed merge on refresh', (
+    tester,
+  ) async {
+    largeViewport(tester);
+    final client = MockClient((_) async => http.Response('', 503));
+    addTearDown(client.close);
+    final songs = albumTracks(3);
+    songs[0]['album']['catalog_ids'] = {'deezer': 44};
+    await tester.pumpWidget(screen(client: client, getTracks: () => songs));
+    final state = tester.state(find.byType(ArtistScreen)) as dynamic;
+    final idle = Completer<void>();
+    unawaited(
+      (state.metadataIdle as Future<void>).then((_) => idle.complete()),
+    );
+    await driveUntil(tester, idle);
+    await tester.pump();
+    final oldCard = find.byKey(const ValueKey('artist_album_2001'));
+    await tester.tap(oldCard);
+    await tester.pump();
+    expect(find.text('Track 1'), findsNothing);
+    songs[1]['album']['catalog_ids'] = {'deezer': 44};
+    songs.add(songs[0]);
+    libraryChanges.notifyListeners();
+    await tester.pump();
+    expect(oldCard, findsNothing);
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track 2'), findsOneWidget);
+    expect(find.text('Track 3'), findsNothing);
+    await settleImages(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('artist selection download receives current album tracks', (
     tester,

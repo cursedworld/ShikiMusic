@@ -4,10 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../cover_processing.dart' show coverThumbnail;
-import '../downloaded_only.dart';
 import '../globals.dart' show getPictureProvider;
 import '../localization.dart';
-import '../server_config.dart';
 import 'tooltip_labels.dart';
 
 const _coverSize = 120.0;
@@ -236,19 +234,14 @@ class _AlbumCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final coverUrl = album['cover']?.toString();
-    final tracks = album['tracks'] as List<dynamic>? ?? [];
-    final ImageProvider? cover = coverUrl == null || coverUrl.isEmpty
-        ? null
-        : tracks.isNotEmpty
-        ? getPictureProvider(tracks.first)
-        : downloadedOnly.value
-        ? null
-        : NetworkImage(
-            coverUrl.startsWith('http')
-                ? coverUrl
-                : configuredServerUri(coverUrl).toString(),
-          );
+    final tracks = album['tracks'] as List<dynamic>;
+    final artwork = tracks
+        .where(
+          (track) =>
+              track['album']?['cover']?.toString().trim().isNotEmpty == true,
+        )
+        .firstOrNull;
+    final cover = artwork == null ? null : getPictureProvider(artwork);
     final radius = BorderRadius.circular(10);
 
     return Column(

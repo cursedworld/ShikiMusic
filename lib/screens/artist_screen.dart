@@ -1,11 +1,12 @@
 import 'dart:async';
-import '../album_order.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import '../album_order.dart';
+import '../album_releases.dart';
 import '../globals.dart';
 import '../atomic_file_store.dart';
 import '../cover_processing.dart';
@@ -154,10 +155,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
 
   void _onCatalogChanged() {
     if (!mounted) return;
-    setState(() {
-      _hasFreshCatalog = true;
-      _selection.retain(_getArtistTracks().map((track) => track['id'] as int));
-    });
+    setState(() => _hasFreshCatalog = true);
     if (widget.artistId >= 0) _startMetadataWork(_reloadCachedMetadata());
   }
 
@@ -301,15 +299,6 @@ class _ArtistScreenState extends State<ArtistScreen> {
     }
   }
 
-  List<dynamic> _getArtistTracks() {
-    final catalog = widget.getAllTracks();
-    final serverTracks = _artistData?['tracks'] as List<dynamic>? ?? const [];
-    final source = catalog.isNotEmpty || _hasFreshCatalog
-        ? catalog
-        : serverTracks;
-    return source.where(_belongsToArtist).toList();
-  }
-
   bool _belongsToArtist(dynamic track) {
     if (track is! Map) return false;
     if (_asId(track['album']?['artist']?['id']) == widget.artistId) return true;
@@ -320,28 +309,6 @@ class _ArtistScreenState extends State<ArtistScreen> {
   }
 
   int? _asId(dynamic value) => value is int ? value : int.tryParse('$value');
-
-  List<dynamic> _albumDownloadTracks(int albumId) {
-    final catalog = widget.getAllTracks();
-    if (catalog.isNotEmpty || _hasFreshCatalog) {
-      return albumTrackOrder(
-        catalog.where((track) => _asId(track['album']?['id']) == albumId),
-      );
-    }
-    // Initial offline/detail fallback only. A confirmed empty catalog wins.
-    for (final album in _artistData?['albums'] as List? ?? const []) {
-      if (album is Map &&
-          _asId(album['id']) == albumId &&
-          album['tracks'] is List) {
-        return albumTrackOrder(List<dynamic>.from(album['tracks'] as List));
-      }
-    }
-    return albumTrackOrder(
-      _getArtistTracks().where(
-        (track) => _asId(track['album']?['id']) == albumId,
-      ),
-    );
-  }
 
   String _currentArtistName(List<dynamic> tracks) {
     for (final track in tracks) {
@@ -361,32 +328,70 @@ class _ArtistScreenState extends State<ArtistScreen> {
     return name.isEmpty ? widget.artistName : name;
   }
 
-  List<Map<String, dynamic>> _getArtistAlbums() {
-    // Derive the discography from fresh tracks so old album snapshots cannot
-    // keep renamed or reassigned songs on the open artist screen.
-    final tracks = _getArtistTracks();
-    final Map<int, Map<String, dynamic>> albumMap = {};
-    for (final t in tracks) {
-      final album = t['album'];
-      if (album != null && album['id'] != null) {
-        final aId = album['id'] as int;
-        if (!albumMap.containsKey(aId)) {
-          albumMap[aId] = {
-            'id': aId,
-            'title': album['title'] ?? '',
-            'cover': album['cover'],
-            'cover_version': album['cover_version'],
-            'tracks': [t],
-          };
-        } else {
-          albumMap[aId]!['tracks'].add(t);
-        }
+  ({
+    List<dynamic> tracks,
+    List<Map<String, dynamic>> albums,
+    Map<String, dynamic>? selected,
+    List<dynamic> filteredTracks,
+  })
+  _discography() {
+    final catalog = widget.getAllTracks();
+    final useDetail = catalog.isEmpty && !_hasFreshCatalog;
+    final source = useDetail
+        ? (_artistData?['tracks'] as List? ?? const [])
+        : catalog;
+    final seen = <Object?>{};
+    final tracks = source
+        .where((t) => _belongsToArtist(t) && seen.add(t['id']))
+        .toList();
+    // Details also include the other performers' songs on a shared album.
+    final allTracks = useDetail
+        ? [
+            ...source,
+            for (final album in _artistData?['albums'] as List? ?? const [])
+              if (album is Map && album['tracks'] is List)
+                ...album['tracks'] as List,
+          ]
+        : catalog;
+    final aliases = albumReleaseAliases(allTracks);
+    int? releaseId(dynamic track) {
+      final id = _asId(track['album']?['id']);
+      return aliases[id] ?? id;
+    }
+
+    final albumsById = <int, Map<String, dynamic>>{};
+    for (final track in tracks) {
+      final id = releaseId(track);
+      if (id == null) continue;
+      albumsById.putIfAbsent(
+        id,
+        () => {
+          'title': track['album']['title'] ?? '',
+          'id': id,
+          'tracks': <dynamic>[],
+        },
+      );
+    }
+    seen.clear();
+    for (final track in allTracks) {
+      if (track is! Map) continue;
+      final album = albumsById[releaseId(track)];
+      if (album != null && seen.add(track['id'])) {
+        album['tracks'].add(track);
       }
     }
-    for (final album in albumMap.values) {
-      album['tracks'] = _albumDownloadTracks(album['id'] as int);
-    }
-    return albumMap.values.toList();
+    final albums = albumsById.values.toList();
+    final selected = albumsById[aliases[_selectedAlbumId] ?? _selectedAlbumId];
+    final selectedId = selected?['id'] as int?;
+    final filteredTracks = selected == null
+        ? tracks
+        : albumTrackOrder(tracks.where((t) => releaseId(t) == selectedId));
+    return (
+      tracks: tracks,
+      albums: albums,
+      selected: selected,
+      filteredTracks: filteredTracks,
+    );
   }
 
   @override
@@ -399,14 +404,8 @@ class _ArtistScreenState extends State<ArtistScreen> {
     final canPlayNext =
         widget.canPlayNext?.call() == true && widget.onPlayNext != null;
     final isPlaying = isPlayingNotifier.value;
-    final tracks = _getArtistTracks();
-    final albums = _getArtistAlbums();
-
-    final filteredTracks = _selectedAlbumId == null
-        ? tracks
-        : albumTrackOrder(
-            tracks.where((t) => t['album']?['id'] == _selectedAlbumId),
-          );
+    final (:tracks, :albums, :selected, :filteredTracks) = _discography();
+    final selectedId = selected?['id'] as int?;
     if (_selection.isNotEmpty) {
       _selection.retain(filteredTracks.map((track) => track['id'] as int));
     }
@@ -422,9 +421,9 @@ class _ArtistScreenState extends State<ArtistScreen> {
         ? const <dynamic>[]
         : (selectedTracks.isNotEmpty
                   ? selectedTracks
-                  : _selectedAlbumId == null
+                  : selected == null
                   ? tracks
-                  : _albumDownloadTracks(_selectedAlbumId!))
+                  : albumTrackOrder(selected['tracks'] as List))
               .where((track) => downloadTrackId(track) != null)
               .toList();
 
@@ -546,11 +545,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
                       child: ArtistAlbumRail(
                         albums: albums,
                         trackCount: tracks.length,
-                        selectedAlbumId: _selectedAlbumId,
+                        selectedAlbumId: selectedId,
                         accent: accent,
                         onSelect: (albumId) => setState(() {
                           _selection.clear();
-                          _selectedAlbumId = _selectedAlbumId == albumId
+                          _selectedAlbumId = selectedId == albumId
                               ? null
                               : albumId;
                         }),
@@ -560,9 +559,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                   SliverToBoxAdapter(
                     child: _buildTrackListHeader(
                       context,
-                      albumTitle: _selectedAlbumId == null
-                          ? null
-                          : _getAlbumTitle(_selectedAlbumId, albums),
+                      albumTitle: selected?['title']?.toString(),
                       trackCount: filteredTracks.length,
                       hasSelection: selectedTracks.isNotEmpty,
                       downloadCount: downloadSelection.length,
@@ -1071,12 +1068,4 @@ class _ArtistScreenState extends State<ArtistScreen> {
       ),
     ),
   );
-
-  String _getAlbumTitle(int? albumId, List<dynamic> albums) {
-    if (albumId == null) return '';
-    for (final album in albums) {
-      if (album['id'] == albumId) return album['title']?.toString() ?? '';
-    }
-    return '';
-  }
 }

@@ -10,6 +10,32 @@ import 'package:shiki/localization.dart';
 import 'package:shiki/widgets/artist_library_view.dart';
 
 void main() {
+  test('album totals remove only confirmed duplicates for each artist', () {
+    final owner = {'id': 7, 'name': 'Primary'};
+    final guest = {'id': 8, 'name': 'Guest'};
+    final tracks = [
+      for (final id in [1, 2, 3])
+        {
+          'id': id,
+          'artists': [if (id != 3) guest],
+          'album': {
+            'artist': owner,
+            'id': id,
+            'catalog_ids': {'deezer': id == 3 ? 21 : 20},
+          },
+        },
+    ];
+    final entries = artistLibraryEntries(
+      [
+        {...owner, 'albums_count': 3},
+      ],
+      tracks,
+      '',
+    );
+    expect(entries.map((a) => a['albums_count']), [2, 1]);
+    expect(entries.map((a) => a['tracks_count']), [3, 2]);
+  });
+
   test('homonyms stay separate and aliases remain searchable', () {
     final artists = [
       {

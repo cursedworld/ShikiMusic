@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../album_releases.dart';
 import '../cover_processing.dart';
 import '../globals.dart';
 import '../localization.dart';
@@ -11,6 +12,19 @@ List<Map<String, dynamic>> artistLibraryEntries(
   String query,
 ) {
   final entries = <String, Map<String, dynamic>>{};
+  final aliases = albumReleaseAliases(tracks);
+  int albumCount(Map entry) {
+    final keys = entry['album_keys'] as Set;
+    final total = entry['albums_count'];
+    final count = total is int && total > 0 ? total : keys.length;
+    if (aliases.isEmpty || keys.length < 2) return count;
+    final releases = keys.map((id) => aliases[id] ?? id).toSet();
+    final duplicates = keys.length - releases.length;
+    return duplicates == 0
+        ? count
+        : (count > keys.length ? count : keys.length) - duplicates;
+  }
+
   void add(dynamic artist, {dynamic track}) {
     if (artist is! Map) return;
     final name = artist['name']?.toString().trim() ?? '';
@@ -30,7 +44,7 @@ List<Map<String, dynamic>> artistLibraryEntries(
         'tracks_count': track == null ? artist['tracks_count'] ?? 0 : 0,
         'albums_count': track == null ? artist['albums_count'] ?? 0 : 0,
         'track_ids': <Object?>{},
-        'album_keys': <String>{},
+        'album_keys': <Object>{},
       },
     );
     (entry['aliases'] as Set<String>).addAll(
@@ -48,7 +62,7 @@ List<Map<String, dynamic>> artistLibraryEntries(
       final album = track['album'];
       if (album is Map && (album['id'] != null || album['title'] != null)) {
         (entry['album_keys'] as Set).add(
-          album['id'] != null ? 'id:${album['id']}' : 'title:${album['title']}',
+          album['id'] ?? 'title:${album['title']}',
         );
       }
     }
@@ -84,10 +98,7 @@ List<Map<String, dynamic>> artistLibraryEntries(
               entry['tracks_count'] is int && entry['tracks_count'] > 0
               ? entry['tracks_count']
               : (entry['track_ids'] as Set).length,
-          'albums_count':
-              entry['albums_count'] is int && entry['albums_count'] > 0
-              ? entry['albums_count']
-              : (entry['album_keys'] as Set).length,
+          'albums_count': albumCount(entry),
         },
       )
       .toList();
