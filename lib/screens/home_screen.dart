@@ -1034,7 +1034,13 @@ class MainAppScreenState extends State<MainAppScreen>
     }
     if (controller != null) {
       _enqueueVideoWork(() async {
-        if (identical(_videoController, controller) && !_isVideoInitialized) {
+        if (!identical(_videoController, controller) || _isVideoInitialized) {
+          return;
+        }
+        // Debounce opening the next clip, not releasing the previous decoder.
+        if (_videoTrackId != activeTrackNotifier.value?['id']) {
+          await _disposeCurrentVideo();
+        } else {
           await _pauseVideoController(controller);
         }
       });
