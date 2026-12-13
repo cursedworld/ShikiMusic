@@ -9,6 +9,22 @@ void main() {
   };
   const removed = {'id': 1, 'relations': []};
 
+  test('artist screen keeps discography only for the offline fallback', () {
+    final snapshot = {
+      ...summary,
+      'tracks': [
+        {'id': 1},
+      ],
+      'albums': [
+        {'id': 2},
+      ],
+    };
+    expect(artistPageData(snapshot, useCatalog: true), summary);
+    expect(artistPageData(snapshot, useCatalog: false), same(snapshot));
+    expect(snapshot['tracks'], isNotEmpty);
+    expect(snapshot['albums'], isNotEmpty);
+  });
+
   test(
     'offline reopen does not restore a relation removed in artist details',
     () {

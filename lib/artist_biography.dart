@@ -23,6 +23,21 @@ bool artistRelationsChanged(Map? before, Map after) {
 String _fingerprint(String text) =>
     sha256.convert(utf8.encode(text)).toString();
 
+/// Keep the full response on disk for startup without a track catalog.
+/// Open artist routes only need their own track lists during that fallback.
+Map<String, dynamic> artistPageData(
+  Map<String, dynamic> snapshot, {
+  required bool useCatalog,
+}) {
+  if (!useCatalog ||
+      (!snapshot.containsKey('tracks') && !snapshot.containsKey('albums'))) {
+    return snapshot;
+  }
+  return Map.of(snapshot)
+    ..remove('tracks')
+    ..remove('albums');
+}
+
 Map<String, dynamic> artistDetailSnapshot(
   Map<String, dynamic> response,
   Map? current,

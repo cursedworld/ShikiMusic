@@ -24,6 +24,14 @@ class AtomicFileStore {
     return _enqueue(target, () => _writeCaptured(target, captured));
   }
 
+  /// Capture a snapshot now, without building an intermediate JSON string.
+  Future<void> writeJson(File destination, Object? value) {
+    final target = absoluteNormalizedFile(destination);
+    final bytes = JsonUtf8Encoder(null, null, 64 * 1024).convert(value);
+    final captured = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    return _enqueue(target, () => _writeCaptured(target, captured));
+  }
+
   Future<void> writeBytes(File destination, List<int> bytes) {
     final target = absoluteNormalizedFile(destination);
     final captured = Uint8List.fromList(bytes);

@@ -2863,7 +2863,7 @@ class MainAppScreenState extends State<MainAppScreen>
         'position': currentPositionNotifier.value.inMilliseconds,
         ..._playbackOrder.snapshot(),
       };
-      await atomicFileStore.writeString(f, json.encode(data));
+      await atomicFileStore.writeJson(f, data);
     } catch (e) {
       debugPrint(e.toString());
     }
@@ -2875,9 +2875,8 @@ class MainAppScreenState extends State<MainAppScreen>
     try {
       final f = File('$localPath/app_state.json');
       if (await f.exists()) {
-        final decoded = json.decode(await f.readAsString());
-        if (decoded is! Map) return;
-        final data = Map<String, dynamic>.from(decoded);
+        final data = await readLibraryJson(f, catalog: cachedTracks);
+        if (data is! Map) return;
 
         final savedBeforeMute = data['volumeBeforeMute'];
         if (savedBeforeMute is num &&
@@ -3235,10 +3234,9 @@ class MainAppScreenState extends State<MainAppScreen>
 
   Future<void> _persistOfflineTracks() {
     if (localPath.isEmpty) return Future<void>.value();
-    final snapshot = json.encode(_serverTracks);
-    return atomicFileStore.writeString(
+    return atomicFileStore.writeJson(
       File('$localPath/offline_tracks.json'),
-      snapshot,
+      _serverTracks,
     );
   }
 
@@ -3722,8 +3720,8 @@ class MainAppScreenState extends State<MainAppScreen>
     final file = File('$localPath/offline_tracks.json');
     if (!await file.exists()) return null;
     try {
-      final decoded = json.decode(await file.readAsString());
-      if (decoded is List) return List<dynamic>.from(decoded);
+      final decoded = await readLibraryJson(file);
+      if (decoded is List) return decoded;
       debugPrint('Offline track cache must contain a JSON list.');
     } catch (error) {
       debugPrint('Offline track cache read failed: $error');
@@ -3741,15 +3739,15 @@ class MainAppScreenState extends State<MainAppScreen>
     try {
       final file = File('$localPath/offline_artists.json');
       if (await file.exists()) {
-        final decoded = json.decode(await file.readAsString());
+        final decoded = await readLibraryJson(file);
         if (decoded is List) {
           if (_stateDisposing) return;
           if (mounted) {
             setState(() {
-              cachedArtists = List<dynamic>.from(decoded);
+              cachedArtists = decoded;
             });
           } else {
-            cachedArtists = List<dynamic>.from(decoded);
+            cachedArtists = decoded;
           }
         }
       }
@@ -3775,7 +3773,7 @@ class MainAppScreenState extends State<MainAppScreen>
           .timeout(const Duration(seconds: 8));
       if (!_catalogRequestCurrent(revision)) return;
       if (res.statusCode == HttpStatus.ok) {
-        final decoded = json.decode(utf8.decode(res.bodyBytes));
+        final decoded = decodeLibraryJson(res.bodyBytes);
         if (decoded is List) {
           final previous = {
             for (final artist in cachedArtists)
@@ -3789,9 +3787,9 @@ class MainAppScreenState extends State<MainAppScreen>
                 artist,
           ];
           cachedArtists = artistsList;
-          await atomicFileStore.writeString(
+          await atomicFileStore.writeJson(
             File('$localPath/offline_artists.json'),
-            json.encode(artistsList),
+            artistsList,
           );
           if (!_catalogRequestCurrent(revision)) return;
           if (mounted) setState(() {});
@@ -3820,7 +3818,7 @@ class MainAppScreenState extends State<MainAppScreen>
                 await atomicFileStore.writeStringLazy(detailFile, () async {
                   var details = <String, dynamic>{};
                   if (await detailFile.exists()) {
-                    final saved = jsonDecode(await detailFile.readAsString());
+                    final saved = await readLibraryJson(detailFile);
                     if (saved is Map<String, dynamic>) details = saved;
                   }
                   if (!_catalogRequestCurrent(revision)) {
@@ -4003,7 +4001,7 @@ class MainAppScreenState extends State<MainAppScreen>
         hasCachedTracks: _serverTracks.isNotEmpty,
       );
       if (!_isCurrentDatabaseSync(revision)) return;
-      _applyTracks(List<dynamic>.from(decoded));
+      _applyTracks(decoded);
       _catalogConnectionSucceeded();
       try {
         await _persistOfflineTracks();

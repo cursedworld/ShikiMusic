@@ -8,6 +8,66 @@ import 'package:shiki/catalog_sync.dart';
 import 'package:shiki/widgets/catalog_sync_button.dart';
 
 void main() {
+  test('catalog shares repeated bios without sharing mutable artist data', () {
+    final bio = 'Биография исполнителя. ' * 20;
+    final artist = {'id': 1, 'name': 'Artist', 'bio': bio};
+    final rows = [
+      for (var i = 1; i <= 2; i++)
+        {
+          'id': i,
+          'title': 'Track $i',
+          'artists': [artist],
+          'album': {'artist': artist},
+        },
+    ];
+    final tracks = decodeTrackCatalog(utf8.encode(jsonEncode(rows)));
+    expect(tracks, rows);
+    final first = tracks.first['artists'][0];
+    final second = tracks.last['album']['artist'];
+    expect(second['bio'], same(first['bio']));
+    first['name'] = 'Edited';
+    expect(second['name'], 'Artist');
+  });
+
+  test('saved text shares only exact matches with the live catalog', () async {
+    final text = 'Сохранённый текст 🎧' * 10;
+    final catalog = [
+      {'id': 1, 'lyrics': text},
+    ];
+    final rows = [
+      ...catalog,
+      {'id': 1, 'lyrics': '$text!'},
+    ];
+    final dir = await Directory.systemTemp.createTemp('catalog_state_');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/state.json');
+    await file.writeAsBytes([
+      0xef,
+      0xbb,
+      0xbf,
+      ...utf8.encode(jsonEncode(rows)),
+    ]);
+    final saved = await readLibraryJson(file, catalog: catalog) as List;
+    expect(saved, rows);
+    expect(saved.first['lyrics'], same(text));
+  });
+
+  test(
+    'file reader handles split UTF-8 and rejects partial snapshots',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('catalog_read_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/catalog.json');
+      final rows = [
+        {'bio': '${'a' * 65525}🎧Я'},
+      ];
+      await file.writeAsString(jsonEncode(rows));
+      expect(await readLibraryJson(file), rows);
+      await file.writeAsString('[{"title":');
+      await expectLater(readLibraryJson(file), throwsFormatException);
+    },
+  );
+
   test('validates whole catalog before replacing cached tracks', () {
     final cache = [
       for (var i = 1; i <= 129; i++) {'id': i, 'title': 'Track $i'},

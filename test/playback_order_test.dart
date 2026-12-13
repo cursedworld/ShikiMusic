@@ -368,6 +368,20 @@ void main() {
     expect([_next(order), _next(order), _next(order)], [4, 5, 3]);
   });
 
+  test('shuffle saves the original order without duplicating track data', () {
+    final original = [_track(1), _track(2), _track(1)..['title'] = 'Repeat'];
+    final order = PlaybackOrder()
+      ..reset(original, 2)
+      ..toggleShuffle(random: Random(16));
+    final disk = jsonDecode(jsonEncode(order.snapshot())) as Map;
+    expect(disk.containsKey('unshuffledQueue'), isFalse);
+    final restored = PlaybackOrder()..restore(disk);
+    expect(restored.shuffled, isTrue);
+    restored.toggleShuffle();
+    expect(restored.baseTracks, original);
+    expect(restored.baseIndex, 2);
+  });
+
   test('a failed insertion disappears from repeat and history', () {
     final order = PlaybackOrder()..reset([_track(1), _track(2)], 0);
     order.insertNext([_track(4), _track(5)]);

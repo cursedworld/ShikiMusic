@@ -35,12 +35,39 @@ class CatalogSyncStatus extends ChangeNotifier {
   }
 }
 
+/// Decode directly from UTF-8. Share only immutable text, never editable maps.
+/// The lookup table lives for one read, not for the lifetime of the player.
+Converter<List<int>, Object?> _libraryDecoder(Iterable<dynamic> catalog) {
+  final strings = <String>{
+    for (final track in catalog)
+      if (track is Map && track['lyrics'] is String) track['lyrics'] as String,
+  };
+  final decoder = JsonDecoder((key, value) {
+    if (value is String &&
+        (key == 'bio' || key == 'lyrics') &&
+        value.isNotEmpty &&
+        !strings.add(value)) {
+      return strings.lookup(value);
+    }
+    return value;
+  });
+  return utf8.decoder.fuse(decoder);
+}
+
+Object? decodeLibraryJson(List<int> bytes) =>
+    _libraryDecoder(const []).convert(bytes);
+
+Future<Object?> readLibraryJson(
+  File file, {
+  Iterable<dynamic> catalog = const [],
+}) => file.openRead().transform(_libraryDecoder(catalog)).single;
+
 /// Validate the whole response before any live queue or offline cache changes.
 List<dynamic> decodeTrackCatalog(
   List<int> bytes, {
   bool hasCachedTracks = false,
 }) {
-  final decoded = jsonDecode(utf8.decode(bytes));
+  final decoded = decodeLibraryJson(bytes);
   if (decoded is! List || (hasCachedTracks && decoded.isEmpty)) {
     throw const FormatException('Invalid or unexpectedly empty track catalog.');
   }
@@ -56,5 +83,5 @@ List<dynamic> decodeTrackCatalog(
       throw const FormatException('Invalid track in catalog.');
     }
   }
-  return List<dynamic>.from(decoded);
+  return decoded;
 }

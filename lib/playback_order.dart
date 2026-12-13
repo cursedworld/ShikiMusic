@@ -27,7 +27,6 @@ class PlaybackOrder {
   List<dynamic> _baseTracks = const [];
   Map<int, int> _baseIndexBySlot = {};
   List<PlaybackEntry>? _unshuffled;
-  List<dynamic> _unshuffledTracks = const [];
   final _pending = <PlaybackEntry>[];
   // New insertions can go ahead of redo. Entries already waiting when we
   // rewound still belong after the track we had reached.
@@ -71,7 +70,6 @@ class PlaybackOrder {
         if (_validTrack(track)) PlaybackEntry._(++_lastSlot, track as Map),
     ];
     _unshuffled = null;
-    _unshuffledTracks = const [];
     _pending.clear();
     _pendingAheadOfForward = 0;
     _history.clear();
@@ -157,7 +155,6 @@ class PlaybackOrder {
       _history.remove(survivor);
       _pendingAheadOfForward = 0;
       _unshuffled = null;
-      _unshuffledTracks = const [];
       _base = [PlaybackEntry._(survivor.slot, survivor.track)];
       _baseIndex = 0;
       _current = _base.first;
@@ -187,7 +184,6 @@ class PlaybackOrder {
       }
       if (_unshuffled case final original?) {
         original.removeWhere(remove);
-        _unshuffledTracks = _tracks(original);
       }
     }
     _indexBase();
@@ -316,10 +312,8 @@ class PlaybackOrder {
     if (_unshuffled case final original?) {
       _base = original;
       _unshuffled = null;
-      _unshuffledTracks = const [];
     } else {
       _unshuffled = List.of(_base);
-      _unshuffledTracks = _baseTracks;
       _base.removeAt(_baseIndex);
       _base.shuffle(random);
       _base.insert(0, anchor);
@@ -353,7 +347,6 @@ class PlaybackOrder {
     }
     if (shuffled) {
       _unshuffled = reordered;
-      _unshuffledTracks = _tracks(reordered);
     } else {
       final anchor = _base[_baseIndex];
       _base = reordered;
@@ -361,14 +354,13 @@ class PlaybackOrder {
     }
   }
 
-  /// Keep the old base fields readable. Optional session fields reference base
-  /// positions and store each insertion only once, even if in history.
+  /// Original order uses slot references, not a second copy of every track.
+  /// Legacy snapshots with unshuffledQueue are still read by restore().
   Map<String, Object?> snapshot() {
     final state = <String, Object?>{
       'playingQueue': _baseTracks,
       'playingIndex': _baseIndex,
       'isShuffled': shuffled,
-      'unshuffledQueue': _unshuffledTracks,
     };
     final active = _current;
     if (active == null ||
@@ -465,7 +457,6 @@ class PlaybackOrder {
     if (state['isShuffled'] == true && _unshuffled == null) {
       _restoreLegacyShuffle(state['unshuffledQueue']);
     }
-    if (_unshuffled case final original?) _unshuffledTracks = _tracks(original);
   }
 
   void _restoreLegacyShuffle(dynamic original) {

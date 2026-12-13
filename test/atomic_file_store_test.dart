@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,17 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('captures large JSON before a queued write runs', () async {
+    final store = AtomicFileStore();
+    final destination = File('${temporaryDirectory.path}/state.json');
+    final row = {'title': 'Альбом 🎧 音楽' * 8000};
+    final expected = utf8.encode(jsonEncode([row]));
+    final write = store.writeJson(destination, [row]);
+    row.clear();
+    await write;
+    expect(await destination.readAsBytes(), expected);
   });
 
   test('captures mutable byte input at invocation', () async {

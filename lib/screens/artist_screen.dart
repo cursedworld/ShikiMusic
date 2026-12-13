@@ -10,6 +10,7 @@ import '../album_releases.dart';
 import '../artist_biography.dart';
 import '../globals.dart';
 import '../atomic_file_store.dart';
+import '../catalog_sync.dart';
 import '../cover_processing.dart';
 import '../downloaded_only.dart';
 import '../local_music_catalog.dart';
@@ -156,9 +157,18 @@ class _ArtistScreenState extends State<ArtistScreen> {
     if (mounted) setState(() {});
   }
 
+  Map<String, dynamic> _pageData(Map<String, dynamic> details) =>
+      artistPageData(
+        details,
+        useCatalog: _hasFreshCatalog || widget.getAllTracks().isNotEmpty,
+      );
+
   void _onCatalogChanged() {
     if (!mounted) return;
-    setState(() => _hasFreshCatalog = true);
+    setState(() {
+      _hasFreshCatalog = true;
+      if (_artistData case final data?) _artistData = _pageData(data);
+    });
     if (widget.artistId >= 0) _startMetadataWork(_reloadCachedMetadata());
   }
 
@@ -171,7 +181,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
       );
       if (!await file.exists()) return;
       if (!mounted || revision != _cacheReloadRevision) return;
-      final data = jsonDecode(await file.readAsString());
+      final data = await readLibraryJson(file);
       if (!mounted ||
           revision != _cacheReloadRevision ||
           data is! Map<String, dynamic> ||
@@ -180,10 +190,10 @@ class _ArtistScreenState extends State<ArtistScreen> {
       }
       setState(() {
         // Tracks/albums below come from the live catalog, not this snapshot.
-        _artistData = {
+        _artistData = _pageData({
           ...?_artistData,
           ...withCachedArtistInfo(data, _artistData),
-        };
+        });
         _isLoading = false;
       });
     } on FileSystemException {
@@ -209,16 +219,16 @@ class _ArtistScreenState extends State<ArtistScreen> {
         );
         if (await file.exists()) {
           if (!mounted || revision != _cacheReloadRevision) return;
-          final data = jsonDecode(await file.readAsString());
+          final data = await readLibraryJson(file);
           if (data is Map<String, dynamic> &&
               (data['id'] == null || data['id'] == widget.artistId) &&
               mounted &&
               revision == _cacheReloadRevision) {
             setState(() {
               final initial = widget.initialArtistData;
-              _artistData = initial == null
-                  ? data
-                  : mergeArtistSummary(data, initial);
+              _artistData = _pageData(
+                initial == null ? data : mergeArtistSummary(data, initial),
+              );
               _isLoading = false;
             });
           }
@@ -244,7 +254,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
           .get(uri)
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(res.bodyBytes));
+        final data = decodeLibraryJson(res.bodyBytes);
         if (data is Map<String, dynamic> &&
             (data['id'] == null || data['id'] == widget.artistId)) {
           if (!isCurrent()) return;
@@ -255,7 +265,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
           );
           // Metadata is ready; do not hold the screen behind a photo download.
           setState(() {
-            _artistData = details;
+            _artistData = _pageData(details);
             _isLoading = false;
           });
           if (globalLocalPath.isNotEmpty) {
