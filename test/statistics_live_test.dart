@@ -237,6 +237,38 @@ void main() {
     expect((await store.summary())['listening_ms'], 20000);
   });
 
+  test('all time reuses one read until the day changes', () async {
+    await store.write([record(1, 60000, day: '2025-01-01')]);
+    final period = StatisticsPeriod.fromSettings('all');
+    await statistics.prepareSummary(period);
+    start(2);
+    play(2);
+    await statistics.prepareSummary(period);
+    expect(statistics.cachedSummary(to: to)!.listeningMs, 62000);
+    expect(store.reads, 1);
+    wall = DateTime(2026, 10, 10);
+    await statistics.prepareSummary(period);
+    expect(store.reads, 2);
+    expect(statistics.cachedSummary(to: '2026-10-10'), isNotNull);
+  });
+
+  test('custom dates round-trip and invalid settings default to 30 days', () {
+    const dates = {'from': '2024-02-29', 'to': '2024-03-02'};
+    final period = StatisticsPeriod.fromSettings(dates);
+    expect(period.name, 'custom');
+    expect(period.toJson(), dates);
+    expect(period.rangeAt(wall)!.start, DateTime(2024, 2, 29));
+    for (final value in [
+      null,
+      'custom',
+      'unknown',
+      {...dates, 'from': '2024-02-31'},
+      {...dates, 'to': '2024-02-01'},
+    ]) {
+      expect(StatisticsPeriod.fromSettings(value).name, 'month');
+    }
+  });
+
   test('prepared lookup timing on 10000 sessions and 500 tracks', () async {
     await store.write([
       for (var i = 1; i <= 10000; i++)

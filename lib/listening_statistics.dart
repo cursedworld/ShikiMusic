@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateTimeRange;
 
 import 'local_music_catalog.dart';
 import 'statistics_store.dart';
@@ -10,6 +11,56 @@ String statisticsDay(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-'
     '${value.month.toString().padLeft(2, '0')}-'
     '${value.day.toString().padLeft(2, '0')}';
+
+class StatisticsPeriod {
+  const StatisticsPeriod([this.name = 'month', this.customRange]);
+
+  final String name;
+  final DateTimeRange? customRange;
+
+  factory StatisticsPeriod.fromSettings(Object? value) {
+    if (value is String &&
+        const {'week', 'month', 'year', 'all'}.contains(value)) {
+      return StatisticsPeriod(value);
+    }
+    if (value case {'from': String from, 'to': String to}) {
+      final start = DateTime.tryParse(from);
+      final end = DateTime.tryParse(to);
+      if (start != null &&
+          end != null &&
+          statisticsDay(start) == from &&
+          statisticsDay(end) == to &&
+          start.year >= 1970 &&
+          !end.isBefore(start) &&
+          !end.isAfter(DateTime.now())) {
+        return StatisticsPeriod(
+          'custom',
+          DateTimeRange(start: start, end: end),
+        );
+      }
+    }
+    return const StatisticsPeriod();
+  }
+
+  Object toJson() => name == 'custom' && customRange != null
+      ? {
+          'from': statisticsDay(customRange!.start),
+          'to': statisticsDay(customRange!.end),
+        }
+      : name;
+
+  DateTimeRange? rangeAt(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    final start = switch (name) {
+      'week' => DateTime(now.year, now.month, now.day - 6),
+      'month' => DateTime(now.year, now.month, now.day - 29),
+      'year' => DateTime(now.year),
+      _ => null,
+    };
+    if (start == null) return name == 'custom' ? customRange : null;
+    return DateTimeRange(start: start, end: today);
+  }
+}
 
 String _sessionId() {
   final random = Random.secure();
@@ -466,12 +517,16 @@ class ListeningStatistics {
     return snapshot.current(sortByPlays: byPlays);
   }
 
-  Future<void> prepareSummary() async {
+  Future<void> prepareSummary([
+    StatisticsPeriod period = const StatisticsPeriod(),
+  ]) async {
     final now = _wallClock();
-    await summary(
-      from: statisticsDay(DateTime(now.year, now.month, now.day - 29)),
-      to: statisticsDay(now),
-    );
+    final range = period.rangeAt(now);
+    final from = range == null ? null : statisticsDay(range.start);
+    final to = statisticsDay(range?.end ?? now);
+    final snapshot = _snapshot;
+    if (snapshot != null && snapshot.from == from && snapshot.to == to) return;
+    await summary(from: from, to: to);
   }
 
   Future<StatisticsSummary> summary({

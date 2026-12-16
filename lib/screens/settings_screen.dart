@@ -136,6 +136,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _settingsLoadFailed = false;
   bool _changingDownloadedOnly = false;
   bool _changingEditSharing = false;
+  StatisticsPeriod _statisticsPeriod = const StatisticsPeriod();
 
   @override
   void initState() {
@@ -148,14 +149,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'custom';
     _getDataDirectory = widget.dataDirectoryProvider;
     _loadSettings();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        widget.statistics?.prepareSummary().catchError((Object error) {
-          debugPrint('Statistics preparation failed: $error');
-        }),
-      );
-    });
   }
 
   @override
@@ -180,6 +173,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
         if (!mounted) return;
         setState(() {
+          _statisticsPeriod = StatisticsPeriod.fromSettings(
+            data['statisticsPeriod'],
+          );
           final savedColor = data['themeColor'];
           if (themeColors.containsKey(savedColor) || savedColor == 'custom') {
             _selectedColorKey = savedColor as String;
@@ -219,7 +215,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         discordShowGitHubButtonNotifier.value = _discordShowGitHubButton;
         discordLyricsStatusNotifier.value = _discordLyricsStatus;
       }
-      if (mounted) setState(() => _settingsReady = true);
+      if (!mounted) return;
+      setState(() => _settingsReady = true);
+      unawaited(
+        widget.statistics?.prepareSummary(_statisticsPeriod).catchError((
+          Object error,
+        ) {
+          debugPrint('Statistics preparation failed: $error');
+        }),
+      );
     } catch (_) {
       if (mounted) setState(() => _settingsLoadFailed = true);
     }
@@ -229,6 +233,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final contents = jsonEncode({
       'themeColor': _selectedColorKey,
       'language': _selectedLang,
+      'statisticsPeriod': _statisticsPeriod,
       'playVideoClip': _playVideoClip,
       'trackTransitionMode': _trackTransitionMode.name,
       'replayGainEnabled': _replayGainEnabled,
@@ -551,18 +556,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _row(
                           key: const ValueKey('open_statistics'),
                           title: tr('stats_title'),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => StatisticsScreen(
-                                statistics: widget.statistics!,
-                                currentTracks: widget.getStatisticsTracks,
-                                artists: widget.statisticsArtists,
-                                onCreatePlaylist:
-                                    widget.onCreateStatisticsPlaylist,
-                              ),
-                            ),
-                          ),
+                          onTap: _settingsReady || _settingsLoadFailed
+                              ? _openStatistics
+                              : null,
                         ),
                       _row(
                         key: const ValueKey('settings_server'),
@@ -965,6 +961,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SnackBar(content: Text(tr('settings_track_list_save_failed'))),
       );
     }
+  }
+
+  void _openStatistics() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StatisticsScreen(
+          statistics: widget.statistics!,
+          initialPeriod: _statisticsPeriod,
+          onPeriodChanged: (period) {
+            _statisticsPeriod = period;
+            if (_settingsReady) unawaited(_saveSettings());
+          },
+          currentTracks: widget.getStatisticsTracks,
+          artists: widget.statisticsArtists,
+          onCreatePlaylist: widget.onCreateStatisticsPlaylist,
+        ),
+      ),
+    );
   }
 
   Future<void> _chooseLyricsTextSize() async {

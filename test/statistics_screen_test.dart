@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -643,7 +644,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('settings opens the statistics screen', (tester) async {
+  testWidgets('settings restores the period after leaving and reopening', (
+    tester,
+  ) async {
     final pending = store.pendingRead = Completer<void>();
     final directory = (await tester.runAsync(
       () => Directory.systemTemp.createTemp('shiki-statistics-settings-'),
@@ -656,22 +659,37 @@ void main() {
       }
       await directory.delete(recursive: true);
     });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData.dark(),
-        home: SettingsScreen(
-          dataDirectoryProvider: () async => directory,
-          statistics: statistics,
+    Future<void> openSettings() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: SettingsScreen(
+            dataDirectoryProvider: () async => directory,
+            statistics: statistics,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> waitForIO(bool Function() ready) async {
+      for (var i = 0; i < 100 && !ready(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(ready(), isTrue);
+    }
+
+    await openSettings();
     expect(find.byType(SettingsScreen), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(pending.isCompleted, isFalse);
     pending.complete();
     store.pendingRead = null;
+    await waitForIO(() => store.requestedFrom != null);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('open_statistics')),
@@ -684,6 +702,33 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open_statistics')));
     await tester.pumpAndSettle();
     expect(find.byType(StatisticsScreen), findsOneWidget);
+    expect(find.text('30 дней'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('stats_period')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Всё время'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open_statistics')));
+    await tester.pumpAndSettle();
+    expect(find.text('Всё время'), findsOneWidget);
+    final file = File('${directory.path}/shiki_settings.json');
+    await waitForIO(file.existsSync);
+    expect(jsonDecode(file.readAsStringSync())['statisticsPeriod'], 'all');
+    await tester.pumpWidget(const SizedBox());
+    store.requestedFrom = 'pending';
+    await openSettings();
+    await waitForIO(() => store.requestedFrom != 'pending');
+    expect(store.requestedFrom, isNull);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open_statistics')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open_statistics')));
+    await tester.pumpAndSettle();
+    expect(find.text('Всё время'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

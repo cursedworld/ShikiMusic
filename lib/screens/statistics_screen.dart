@@ -15,12 +15,16 @@ class StatisticsScreen extends StatefulWidget {
   const StatisticsScreen({
     super.key,
     required this.statistics,
+    this.initialPeriod = const StatisticsPeriod(),
+    this.onPeriodChanged,
     this.tracks = const [],
     this.artists = const [],
     this.currentTracks,
     this.onCreatePlaylist,
   });
   final ListeningStatistics statistics;
+  final StatisticsPeriod initialPeriod;
+  final ValueChanged<StatisticsPeriod>? onPeriodChanged;
   final List<dynamic> tracks, artists;
   final List<dynamic> Function()? currentTracks;
   final Future<bool> Function(String name, List<int> trackIds)?
@@ -32,8 +36,9 @@ class StatisticsScreen extends StatefulWidget {
 
 class _StatisticsScreenState extends State<StatisticsScreen> {
   StatisticsSummary? _summary;
-  String _period = 'month';
-  DateTimeRange? _customRange;
+  late StatisticsPeriod _selection = widget.initialPeriod;
+  String get _period => _selection.name;
+  DateTimeRange? get _customRange => _selection.customRange;
   bool _byPlays = false,
       _showArtists = false,
       _loading = true,
@@ -52,23 +57,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     _load();
   }
 
-  DateTimeRange? get _range {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    return switch (_period) {
-      'week' => DateTimeRange(
-        start: DateTime(today.year, today.month, today.day - 6),
-        end: today,
-      ),
-      'month' => DateTimeRange(
-        start: DateTime(today.year, today.month, today.day - 29),
-        end: today,
-      ),
-      'year' => DateTimeRange(start: DateTime(today.year), end: today),
-      'custom' => _customRange,
-      _ => null,
-    };
-  }
+  DateTimeRange? get _range => _selection.rangeAt(DateTime.now());
 
   Future<void> _load({bool refresh = false}) async {
     final request = ++_request;
@@ -111,6 +100,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   }
 
   Future<void> _selectPeriod(String value) async {
+    var range = _customRange;
     if (value == 'custom') {
       final picked = await showDateRangePicker(
         context: context,
@@ -128,10 +118,11 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         ),
       );
       if (picked == null || !mounted) return;
-      _customRange = picked;
+      range = picked;
     }
-    if (!mounted) return;
-    setState(() => _period = value);
+    if (!mounted || (value == _period && range == _customRange)) return;
+    setState(() => _selection = StatisticsPeriod(value, range));
+    widget.onPeriodChanged?.call(_selection);
     await _load();
   }
 
