@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shiki/clip_preview_cache.dart';
 import 'package:shiki/media_file_downloader.dart';
+import 'package:shiki/screens/home_screen.dart';
 
 final _version = 'a' * 64;
 const _base = 'https://player.example.test';
@@ -25,6 +27,57 @@ ClipPreviewReference? _reference(Object? value, {int track = 23}) =>
 
 void main() {
   final path = '/api/tracks/23/clip-preview/$_version/';
+
+  for (final replace in [false, true]) {
+    test(
+      'download keeps the matching preview in queue and offline catalog (replace: $replace)',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final dir = await Directory.systemTemp.createTemp('preview-download-');
+        addTearDown(() => dir.delete(recursive: true));
+        await File('${dir.path}/track_23.mp3').writeAsString('audio fixture');
+        final track = <String, dynamic>{
+          'id': 23,
+          'title': 'Test',
+          if (replace) 'video_file': '/media/clips/gone.mp4',
+          if (replace) 'video_preview': path.replaceFirst(_version, 'b' * 64),
+        };
+        final queued = Map.of(track);
+        final client = MockClient((request) async {
+          if (request.url.path == '/media/clips/gone.mp4') {
+            return http.Response('', 404);
+          }
+          if (request.url.path == '/api/tracks/23/download_clip/') {
+            return http.Response(
+              jsonEncode({
+                'video_url': '/media/clips/test.mp4',
+                'video_preview': path,
+              }),
+              200,
+            );
+          }
+          expect(request.url.path, '/media/clips/test.mp4');
+          return http.Response(_original, 200);
+        });
+        addTearDown(client.close);
+        await http.runWithClient(() async {
+          final state = MainAppScreenState()
+            ..localPath = dir.path
+            ..cachedTracks = [track]
+            ..playingQueue = [queued];
+          await state.downloadMediaFile(track);
+        }, () => client);
+        final saved = jsonDecode(
+          await File('${dir.path}/offline_tracks.json').readAsString(),
+        );
+        for (final item in [track, queued, saved.single]) {
+          expect(item['video_file'], endsWith('/media/clips/test.mp4'));
+          expect(item['video_preview'], path);
+        }
+      },
+    );
+  }
 
   test(
     'eviction keeps the cover or preview and allows only explicit restore',

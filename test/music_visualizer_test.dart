@@ -205,14 +205,35 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await _frame(
-        tester,
-        Float32List(musicSpectrumBandCount)
-          ..fillRange(0, musicSpectrumBandCount, .85),
-      );
+      Float32List levels() =>
+          Float32List(musicSpectrumBandCount)
+            ..fillRange(0, musicSpectrumBandCount, .85);
+      await _frame(tester, levels());
       await tester.pump();
 
       final pixels = (await _pixels(tester))!;
+      final surface = find.descendant(
+        of: find.byType(MusicVisualizer),
+        matching: find.byType(RepaintBoundary),
+      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(surface);
+      int paints() =>
+          boundary.debugAsymmetricPaintCount +
+          boundary.debugSymmetricPaintCount;
+      final count = paints();
+      for (var i = 0; i < 30; i++) {
+        await _frame(tester, levels());
+        await tester.pump();
+      }
+      expect(paints(), count);
+      await _frame(tester, levels()..[0] = 1);
+      await tester.pump();
+      expect(paints(), count + 1);
+      await _frame(tester, Float32List(musicSpectrumBandCount));
+      await tester.pump();
+      await _frame(tester, levels()..fillRange(0, musicSpectrumBandCount, .01));
+      await tester.pump();
+      expect(paints(), count + 2);
       await tester.pumpWidget(const SizedBox.shrink());
       // Read alpha across a row above the rounded ends of the bars.
       final row = (height - 14) * width * 4;
@@ -354,6 +375,12 @@ void main() {
     await tester.pump();
 
     final after = (await _pixels(tester, savePreview: true))!;
+    final paintArea = tester.getRect(
+      find.descendant(of: layer, matching: find.byType(RepaintBoundary)),
+    );
+    expect(paintArea.bottomLeft, bounds.bottomLeft);
+    expect(paintArea.width, lessThanOrEqualTo(246));
+    expect(paintArea.height, lessThanOrEqualTo(214));
     expect(
       after.getUint8(4 * sample + 1),
       greaterThan(before.getUint8(4 * sample + 1) + 20),

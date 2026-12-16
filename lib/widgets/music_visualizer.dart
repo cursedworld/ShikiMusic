@@ -100,10 +100,11 @@ class _RunningVisualizerState extends State<_RunningVisualizer>
         generation != _generation) {
       return;
     }
-    _subscription = musicSpectrumFrames().listen(
-      (frame) => _levels.value = frame,
-      onError: (Object _) => _levels.value = null,
-    );
+    _subscription = musicSpectrumFrames().listen((frame) {
+      final visible = frame.any((level) => level.isFinite && level > .015);
+      final next = visible ? frame : null;
+      if (!listEquals(_levels.value, next)) _levels.value = next;
+    }, onError: (Object _) => _levels.value = null);
   }
 
   void _cancelCapture() {
@@ -124,35 +125,60 @@ class _RunningVisualizerState extends State<_RunningVisualizer>
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: ExcludeSemantics(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _SpectrumPainter(
-            _levels,
-            Theme.of(context).colorScheme.primary,
-          ),
-        ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final left = math.min(30.0, bounds.maxWidth * .07);
+          final stride = math.min(
+            9.0,
+            bounds.maxWidth * .42 / musicSpectrumBandCount,
+          );
+          final height = math.min(210.0, bounds.maxHeight * .32);
+          // Keep the original bottom-left origin, but only repaint the bars.
+          return Align(
+            alignment: Alignment.bottomLeft,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                size: Size(
+                  (left + stride * musicSpectrumBandCount).ceilToDouble(),
+                  (height + 4).ceilToDouble(),
+                ),
+                painter: _SpectrumPainter(
+                  _levels,
+                  Theme.of(context).colorScheme.primary,
+                  left: left,
+                  stride: stride,
+                  height: height,
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ),
   );
 }
 
 class _SpectrumPainter extends CustomPainter {
-  _SpectrumPainter(this.levels, this.accent) : super(repaint: levels);
+  _SpectrumPainter(
+    this.levels,
+    this.accent, {
+    required this.left,
+    required this.stride,
+    required this.height,
+  }) : super(repaint: levels);
 
   final ValueListenable<Float32List?> levels;
   final Color accent;
+  final double left;
+  final double stride;
+  final double height;
 
   @override
   void paint(Canvas canvas, Size size) {
     final bands = levels.value;
-    if (bands == null || size.isEmpty || !bands.any((level) => level > .015)) {
-      return;
-    }
+    if (bands == null || size.isEmpty) return;
 
     final bottom = size.height - 4;
-    final height = math.min(210.0, size.height * .32);
-    final left = math.min(30.0, size.width * .07);
-    final stride = math.min(9.0, size.width * .42 / bands.length);
     final width = stride * .55;
     final paint = Paint()
       ..shader = ui.Gradient.linear(
@@ -184,5 +210,9 @@ class _SpectrumPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SpectrumPainter oldDelegate) =>
-      accent != oldDelegate.accent || levels != oldDelegate.levels;
+      accent != oldDelegate.accent ||
+      levels != oldDelegate.levels ||
+      left != oldDelegate.left ||
+      stride != oldDelegate.stride ||
+      height != oldDelegate.height;
 }

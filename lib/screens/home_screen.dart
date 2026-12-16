@@ -126,6 +126,18 @@ class _SmoothScrollBehavior extends ScrollBehavior {
   }
 }
 
+typedef _ClipSource = ({String url, String? preview});
+
+_ClipSource? _generatedClip(Map data) {
+  final url = data['video_url']?.toString().trim();
+  if (url == null || url.isEmpty) return null;
+  final preview = data['video_preview'];
+  return (
+    url: resolveConfiguredMediaUrl(url),
+    preview: preview is String ? preview : null,
+  );
+}
+
 class _VideoRequest {
   const _VideoRequest({
     required this.trackId,
@@ -576,7 +588,8 @@ class MainAppScreenState extends State<MainAppScreen>
   final _fullClipTransfers = <String, int>{};
   String? _selectingFullClip;
   late final _clipPreviewCache = ClipPreviewCache(Directory(localPath));
-  final _clipPreviewGate = ClipRetryGate();
+  final _previewFetchGate = ClipRetryGate();
+  final _previewDecodeGate = ClipRetryGate();
   int? _expandedClipTrack;
   VideoPlayerController? _initializingVideoController;
   bool _isVideoInitialized = false;
@@ -1164,43 +1177,20 @@ class MainAppScreenState extends State<MainAppScreen>
       _unavailableVideoSignatures.remove(trackId);
 
       final data = json.decode(res.body);
-      final rawVideoUrl = data['video_url']?.toString().trim();
-      if (rawVideoUrl == null ||
-          rawVideoUrl.isEmpty ||
-          !_isCurrentVideoOperation(revision, operation)) {
+      final source = _generatedClip(data);
+      if (source == null || !_isCurrentVideoOperation(revision, operation)) {
         _showExpandedClipFailure(trackId, revision, operation);
         return;
       }
-      final videoUrl = _resolveAbsoluteUrl(rawVideoUrl);
-      final videoPreview = data['video_preview'];
       final requestStillCurrent =
           _isCurrentVideoOperation(revision, operation) &&
           _videoVisible &&
           _videoSurfaceAvailable &&
           playVideoClipNotifier.value &&
           activeTrackNotifier.value?['id'] == trackId;
-      var changed = false;
-      for (final track in _playbackOrder.retainedTracks) {
-        if (track['id'] == trackId) {
-          track['video_file'] = videoUrl;
-          track['video_preview'] = videoPreview;
-          changed = true;
-        }
-      }
+      _storeClipSource(trackId, source);
       final currentActiveTrack = activeTrackNotifier.value;
-      if (currentActiveTrack?['id'] == trackId) {
-        currentActiveTrack['video_file'] = videoUrl;
-        currentActiveTrack['video_preview'] = videoPreview;
-        changed = true;
-      }
-      for (var i = 0; i < cachedTracks.length; i++) {
-        if (cachedTracks[i]['id'] == trackId) {
-          cachedTracks[i]['video_file'] = videoUrl;
-          cachedTracks[i]['video_preview'] = videoPreview;
-          changed = true;
-        }
-      }
-      if (changed && mounted && requestStillCurrent) setState(() {});
+      if (mounted && requestStillCurrent) setState(() {});
 
       if (requestStillCurrent && currentActiveTrack?['id'] == trackId) {
         _initializeVideo(currentActiveTrack);
@@ -1338,25 +1328,38 @@ class MainAppScreenState extends State<MainAppScreen>
     }
   }
 
-  String? _knownVideoUrlForTrack(int trackId, dynamic primaryTrack) {
-    String? match(dynamic track) {
-      final request = _VideoRequest.from(track);
-      return request.trackId == trackId ? request.videoUrl : null;
-    }
-
-    final primaryUrl = match(primaryTrack);
-    if (primaryUrl != null) return primaryUrl;
-    final activeUrl = match(activeTrackNotifier.value);
-    if (activeUrl != null) return activeUrl;
+  Iterable<Map> _clipTracks(int id, [Map? download]) sync* {
+    if (download != null) yield download;
+    final active = activeTrackNotifier.value;
+    if (active is Map && active['id'] == id) yield active;
     for (final track in _playbackOrder.retainedTracks) {
-      final url = match(track);
-      if (url != null) return url;
+      if (track['id'] == id) yield track;
     }
     for (final track in cachedTracks) {
-      final url = match(track);
-      if (url != null) return url;
+      if (track is Map && track['id'] == id) yield track;
     }
-    return null;
+  }
+
+  void _storeClipSource(int id, _ClipSource source, [Map? download]) {
+    for (final track in _clipTracks(id, download)) {
+      track['video_file'] = source.url;
+      track['video_preview'] = source.preview;
+    }
+  }
+
+  _ClipSource? _knownClipSource(int id, Map download) {
+    String? url;
+    for (final track in _clipTracks(id, download)) {
+      final raw = track['video_file']?.toString().trim();
+      if (raw == null || raw.isEmpty) continue;
+      final candidate = _resolveAbsoluteUrl(raw);
+      url ??= candidate;
+      final preview = track['video_preview'];
+      if (candidate == url && preview is String && preview.isNotEmpty) {
+        return (url: url, preview: preview);
+      }
+    }
+    return url == null ? null : (url: url, preview: null);
   }
 
   void _initializeVideo(dynamic trackData) {
@@ -1517,9 +1520,10 @@ class MainAppScreenState extends State<MainAppScreen>
     final hasOriginal = allowOriginal && await _hasNonEmptyFile(original);
     final reference = request.preview;
     final previewSignature = reference?.endpoint.toString();
-    final allowPreview =
-        previewSignature != null &&
-        _clipPreviewGate.canRequest(trackId, previewSignature);
+    // Network backoff must not hide a valid local preview. A decoder
+    // failure, on the other hand, must not immediately reopen the same file.
+    final allowPreview = previewSignature != null &&
+        _previewDecodeGate.canRequest(trackId, previewSignature);
     final cachedPreview = allowPreview && reference != null
         ? await _clipPreviewCache.read(reference)
         : null;
@@ -1543,7 +1547,10 @@ class MainAppScreenState extends State<MainAppScreen>
       expanded: _expandedClipTrack == trackId,
       originalReady: originalReady,
       previewReady: preview != null,
-      canFetchPreview: canDownload && allowPreview && cachedPreview == null,
+      canFetchPreview: canDownload &&
+          allowPreview &&
+          cachedPreview == null &&
+          _previewFetchGate.canRequest(trackId, previewSignature),
       canFetchOriginal: canDownload && allowOriginal && !originalBlocked,
       originalEvicted: _fullClips?.isSuppressed(fullClipKey) == true,
     );
@@ -1649,7 +1656,7 @@ class MainAppScreenState extends State<MainAppScreen>
       await _disposeVideoController(controller);
       if (_isCurrentVideoOperation(revision, operation)) {
         if (plan.usePreview && previewSignature != null) {
-          _clipPreviewGate.recordFailure(
+          _previewDecodeGate.recordFailure(
             trackId,
             previewSignature,
             const Duration(minutes: 30),
@@ -1713,7 +1720,7 @@ class MainAppScreenState extends State<MainAppScreen>
     }
     if (!_isCurrentVideoOperation(revision, operation)) return;
     if (asset == null) {
-      _clipPreviewGate.recordFailure(
+      _previewFetchGate.recordFailure(
         trackId,
         reference.endpoint.toString(),
         const Duration(minutes: 2),
@@ -4843,8 +4850,8 @@ class MainAppScreenState extends State<MainAppScreen>
         (track['album']?['cover']?.toString().trim().isNotEmpty ?? false);
     final hasLyrics = (track['lyrics']?.toString().trim().isNotEmpty ?? false);
     final clipEvicted = _fullClips?.isSuppressed('video_$id') == true;
-    Future<String?> generateVideoUrl() =>
-        _clipTaskLimiter.run<String?>(() async {
+    Future<_ClipSource?> generateClip() =>
+        _clipTaskLimiter.run<_ClipSource?>(() async {
           final signature = _videoAvailabilitySignature(track);
           if (!_clipRetryGate.canRequest(
             id,
@@ -4874,9 +4881,9 @@ class MainAppScreenState extends State<MainAppScreen>
               data['error']?.toString() ?? 'HTTP ${res.statusCode}',
             );
           }
-          final url = data['video_url']?.toString().trim();
-          if (url == null || url.isEmpty) videoUnavailable = true;
-          return url;
+          final source = _generatedClip(data);
+          if (source == null) videoUnavailable = true;
+          return source;
         });
     final audioAlreadyReady = await _hasNonEmptyFile(audioFile);
     final videoAlreadyReady = await _hasNonEmptyFile(videoFile);
@@ -4962,13 +4969,11 @@ class MainAppScreenState extends State<MainAppScreen>
           return;
         }
         try {
-          var videoUrl = _knownVideoUrlForTrack(id, track);
-          videoUrl ??= await generateVideoUrl();
-          if (videoUrl != null && videoUrl.trim().isNotEmpty) {
-            var resolvedUrl = _resolveAbsoluteUrl(videoUrl);
+          var source = _knownClipSource(id, track) ?? await generateClip();
+          if (source != null) {
             try {
               await _mediaFileDownloader.download(
-                source: Uri.parse(resolvedUrl),
+                source: Uri.parse(source.url),
                 destination: videoFile,
                 expectedSha256: track['content_versions']?['video'] as String?,
               );
@@ -4979,16 +4984,16 @@ class MainAppScreenState extends State<MainAppScreen>
                   'Download failed with HTTP ${HttpStatus.notFound}.') {
                 rethrow;
               }
-              final replacement = await generateVideoUrl();
-              if (replacement == null || replacement.isEmpty) {
+              final replacement = await generateClip();
+              if (replacement == null) {
                 if (videoUnavailable) {
                   _unavailableVideoSignatures[id] = signature;
                 }
                 return;
               }
-              resolvedUrl = _resolveAbsoluteUrl(replacement);
+              source = replacement;
               await _mediaFileDownloader.download(
-                source: Uri.parse(resolvedUrl),
+                source: Uri.parse(source.url),
                 destination: videoFile,
               );
             }
@@ -4998,22 +5003,10 @@ class MainAppScreenState extends State<MainAppScreen>
             }
             _downloadedVideoSources.add(
               _videoSourceKey(
-                _VideoRequest(trackId: id, videoUrl: resolvedUrl),
+                _VideoRequest(trackId: id, videoUrl: source.url),
               ),
             );
-            track['video_file'] = resolvedUrl;
-            for (final item in [
-              ..._playbackOrder.retainedTracks,
-              ...cachedTracks,
-            ]) {
-              if (_VideoRequest.from(item).trackId == id) {
-                item['video_file'] = resolvedUrl;
-              }
-            }
-            final active = activeTrackNotifier.value;
-            if (_VideoRequest.from(active).trackId == id) {
-              active['video_file'] = resolvedUrl;
-            }
+            _storeClipSource(id, source, track);
             await _persistOfflineTracks();
             await _trackUpdates?.registerDownload(track);
             _unavailableVideoSignatures.remove(id);
